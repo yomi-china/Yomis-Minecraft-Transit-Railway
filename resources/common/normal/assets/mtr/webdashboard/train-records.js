@@ -138,7 +138,9 @@ function applyOne(records, lookup, raw, now, duration) {
 				? secantVelocity(next.fromCenters, next.centers, duration)
 				: zeroVelocity(next.centers.length);
 		}
-		next.startVelocity = clampVelocity(startVelocity, Math.max(before.speed, next.speed));
+		next.startVelocity = projectVelocity(
+			clampVelocity(startVelocity, Math.max(before.speed, next.speed)),
+			next.fromCenters, next.centers, Math.max(before.speed, next.speed));
 		next.endVelocity = endVelocityFor(next.fromCenters, next.centers, next.startVelocity, duration, next.speed);
 		next.start = now;
 		next.duration = duration;
@@ -344,11 +346,33 @@ function clampVelocity(velocity, speed) {
 }
 
 /**
+ * Removes the lateral component of the start velocity: only the part along this segment's chord is
+ * kept. Without this, {@code v1 = 2 * secant - v0} flips that lateral component every frame, which
+ * makes the train wag left and right even on a perfectly straight rail.
+ */
+function projectVelocity(velocity, from, to, speed) {
+	const out = new Float64Array(to.length);
+	const max = maxSpeed(speed);
+	for (let i = 0; i < out.length; i += 2) {
+		const dx = to[i] - from[i];
+		const dz = to[i + 1] - from[i + 1];
+		const travel = Math.hypot(dx, dz);
+		if (travel < 1e-9 || !(max > 0)) {
+			continue;
+		}
+		const dirX = dx / travel;
+		const dirZ = dz / travel;
+		const along = Math.max(0, Math.min(max, velocity[i] * dirX + velocity[i + 1] * dirZ));
+		out[i] = dirX * along;
+		out[i + 1] = dirZ * along;
+	}
+	return out;
+}
+
+/**
  * Picks the end velocity so each segment is a constant-acceleration curve from the current velocity:
- * {@code v1 = 2 * secant - v0}. That keeps speed continuous across frames (no stair steps) and lets a
- * corner be traversed as a curve instead of a sequence of straight chords. A genuine stop is detected
- * by "displacement shorter than the current velocity would cover, and the curve would reverse", in
- * which case the end velocity is zero so the train eases to rest instead of backing up.
+ * {@code v1 = 2 * secant - v0}. Both ends point along the segment chord (the lateral part was removed
+ * by {@link projectVelocity}), so speed is continuous and corners cannot cause a sideways wag.
  */
 function endVelocityFor(from, to, v0, duration, speed) {
 	const out = new Float64Array(to.length);

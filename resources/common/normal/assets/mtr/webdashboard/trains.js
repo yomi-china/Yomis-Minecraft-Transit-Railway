@@ -2,7 +2,7 @@ import { fetchTrains, DataErrorKind } from './api.js?v=100';
 import { getTrainSettings, TRAIN_EVENT } from './train-settings.js?v=100';
 import { argbToRgba } from './mapview.js?v=100';
 import { isShowingTracks } from './tracks.js?v=100';
-import { centerOf, clamp, currentCenters, currentVelocity, headingAt, mergeFrame, mergeTrains } from './train-records.js?v=100';
+import { centerOf, clamp, currentCenters, mergeFrame, mergeTrains } from './train-records.js?v=100';
 import { openTrainStream } from './train-stream.js?v=100';
 
 const RETRY_BUSY_MS = 1200;
@@ -48,6 +48,8 @@ let streamMode = false;
 let streamError = null;
 let streamRestartTimer = null;
 let statusTimer = null;
+const angleStates = new Map();
+const ANGLE_TAU_MS = 90;
 
 let screenX = new Float64Array(0);
 let screenY = new Float64Array(0);
@@ -247,6 +249,7 @@ export function setWorld(nextWorld) {
 	stopPolling();
 	closeStream();
 	records = new Map();
+	angleStates.clear();
 	total = 0;
 	truncated = false;
 	selectedId = null;
@@ -433,7 +436,7 @@ function applyPayload(payload, incremental) {
 		return;
 	}
 	const now = performance.now();
-	const streaming = streamMode || payload.hz != null;
+	const streaming = streamMode;
 	const hz = clamp(Number(payload.hz) > 0 ? Number(payload.hz) : settings.rateHz, 1, 10);
 	const expected = streaming ? 1000 / hz : POLL_INTERVAL_MS;
 	const measured = lastPayloadAt > 0 ? now - lastPayloadAt : expected;
@@ -449,6 +452,11 @@ function applyPayload(payload, incremental) {
 		? mergeFrame(records, payload.trains, payload.gone, now, duration)
 		: mergeTrains(records, payload.trains, now, duration);
 	records = merged.records;
+	for (const id of angleStates.keys()) {
+		if (!records.has(id)) {
+			angleStates.delete(id);
+		}
+	}
 	total = Number(payload.total) || records.size;
 	truncated = Boolean(payload.truncated);
 	if (merged.moved || trackingId != null) {
@@ -600,18 +608,23 @@ function drawRecord(context, view, theme, record, xs, ys, count, highlighted, no
 	const carLength = Math.max(0.5, (record.spacing - 1) * view.scale);
 	const carWidth = Math.max(0.5, record.width * view.scale);
 
+	const targets = new Float64Array(count);
+	for (let i = 0; i < count; i++) {
+		targets[i] = carAngle(record, xs, ys, count, i);
+	}
+	const angles = smoothAngles(record, targets, now);
+
 	if (settings.consist === 'block') {
 		const centerX = average(xs, count);
 		const centerY = average(ys, count);
-		const angle = carAngle(record, xs, ys, count, Math.min(count - 1, Math.floor(count / 2)), now);
+		const middle = Math.min(count - 1, Math.floor(count / 2));
 		const length = Math.max(1, (record.spacing * record.cars - 1) * view.scale);
-		drawCar(context, centerX, centerY, angle, length, Math.max(0.5, carWidth), color, outline, highlighted);
+		drawCar(context, centerX, centerY, angles[middle], length, Math.max(0.5, carWidth), color, outline, highlighted);
 		return;
 	}
 
 	for (let i = 0; i < count; i++) {
-		const angle = carAngle(record, xs, ys, count, i, now);
-		drawCar(context, xs[i], ys[i], angle, carLength, carWidth, color, outline, highlighted);
+		drawCar(context, xs[i], ys[i], angles[i], carLength, carWidth, color, outline, highlighted);
 	}
 }
 
@@ -623,25 +636,52 @@ function average(values, count) {
 	return count > 0 ? sum / count : 0;
 }
 
-function carAngle(record, xs, ys, count, index, now) {
-	// Prefer the interpolated velocity: on a curve it is the rail tangent, while the chord between two
-	// car centres can rotate in visible steps as the sample points cross a rail joint.
-	const velocity = currentVelocity(record, now);
-	if (velocity) {
-		const i = Math.max(0, Math.min(count - 1, index)) * 2;
-		if (Math.hypot(velocity[i], velocity[i + 1]) > 1e-7) {
-			return Math.atan2(velocity[i + 1], velocity[i]);
-		}
-	}
+function carAngle(record, xs, ys, count, index) {
 	if (count <= 1) {
-		return headingAt(record, now);
+		// A car body is symmetric, so the server heading is a stable orientation even when the train is
+		// moving in reverse; the movement chord would flip it by 180 degrees at a terminus.
+		return record.heading;
 	}
 	let first = Math.max(0, index - 1);
 	let second = Math.min(count - 1, index + 1);
 	if (first === second) {
-		return headingAt(record, now);
+		return record.heading;
 	}
 	return Math.atan2(ys[second] - ys[first], xs[second] - xs[first]);
+}
+
+/**
+ * A car body must not be oriented by raw interpolated velocity: on a straight rail a tiny lateral
+ * velocity component flips sign with {@code v1 = 2*secant - v0} and the train visibly wags left and
+ * right. Angles are therefore taken from the stable geometric chord and low-passed over time, which
+ * keeps a corner turning smoothly without any oscillation.
+ */
+function smoothAngles(record, targets, now) {
+	let state = angleStates.get(record.id);
+	if (!state || state.angles.length !== targets.length) {
+		state = { angles: Float64Array.from(targets), at: now };
+		angleStates.set(record.id, state);
+		return state.angles;
+	}
+	const dt = now - state.at;
+	if (dt > 0) {
+		const alpha = 1 - Math.exp(-dt / ANGLE_TAU_MS);
+		for (let i = 0; i < targets.length; i++) {
+			state.angles[i] = lerpAngle(state.angles[i], targets[i], alpha);
+		}
+		state.at = now;
+	}
+	return state.angles;
+}
+
+function lerpAngle(from, to, t) {
+	let delta = (to - from) % (Math.PI * 2);
+	if (delta > Math.PI) {
+		delta -= Math.PI * 2;
+	} else if (delta < -Math.PI) {
+		delta += Math.PI * 2;
+	}
+	return from + delta * t;
 }
 
 function drawCar(context, centerX, centerY, angle, length, width, color, outline, highlighted) {
