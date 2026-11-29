@@ -89,6 +89,15 @@ public final class WebDashboardTrainStreams {
 		return CONNECTIONS.size();
 	}
 
+	/** Highest frame rate any live connection asked for; the tracker samples at least this fast. */
+	public static int maxRequestedHz() {
+		int max = 0;
+		for (final Connection connection : CONNECTIONS) {
+			max = Math.max(max, connection.hz);
+		}
+		return max;
+	}
+
 	public static Set<String> subscribedDimensions() {
 		return new LinkedHashSet<>(SUBSCRIBERS.keySet());
 	}

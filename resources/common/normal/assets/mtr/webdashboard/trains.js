@@ -1,9 +1,9 @@
-import { fetchTrains, DataErrorKind } from './api.js?v=65';
-import { getTrainSettings, TRAIN_EVENT } from './train-settings.js?v=65';
-import { argbToRgba } from './mapview.js?v=65';
-import { isShowingTracks } from './tracks.js?v=65';
-import { centerOf, clamp, currentCenters, mergeFrame, mergeTrains } from './train-records.js?v=65';
-import { openTrainStream } from './train-stream.js?v=65';
+import { fetchTrains, DataErrorKind } from './api.js?v=100';
+import { getTrainSettings, TRAIN_EVENT } from './train-settings.js?v=100';
+import { argbToRgba } from './mapview.js?v=100';
+import { isShowingTracks } from './tracks.js?v=100';
+import { centerOf, clamp, currentCenters, currentVelocity, headingAt, mergeFrame, mergeTrains } from './train-records.js?v=100';
+import { openTrainStream } from './train-stream.js?v=100';
 
 const RETRY_BUSY_MS = 1200;
 const RETRY_OFFLINE_MS = 5000;
@@ -433,12 +433,17 @@ function applyPayload(payload, incremental) {
 		return;
 	}
 	const now = performance.now();
-	const fallback = incremental ? 200 : POLL_INTERVAL_MS;
-	const measured = lastPayloadAt > 0 ? now - lastPayloadAt : fallback;
+	const streaming = streamMode || payload.hz != null;
+	const hz = clamp(Number(payload.hz) > 0 ? Number(payload.hz) : settings.rateHz, 1, 10);
+	const expected = streaming ? 1000 / hz : POLL_INTERVAL_MS;
+	const measured = lastPayloadAt > 0 ? now - lastPayloadAt : expected;
 	lastPayloadAt = now;
 	lastDataAt = now;
 	lastBuildMs = Number(payload.buildMs) || 0;
-	const duration = clamp(measured, 80, 15000);
+	// A frame gap can be huge after an idle period (the tracker sends nothing while every train is
+	// stationary), and a full resync is 10 s. Animating over that gap would make the first movement
+	// crawl for seconds, so cap the segment at two expected frame intervals.
+	const duration = clamp(Math.min(measured, expected * 2), 80, 15000);
 
 	const merged = incremental
 		? mergeFrame(records, payload.trains, payload.gone, now, duration)
@@ -575,7 +580,7 @@ export function draw(context, view, mapTheme) {
 		}
 		visibleCount++;
 		drawRecord(context, view, mapTheme, record, screenX, screenY, count,
-			record.id === selected || record.id === tracking);
+			record.id === selected || record.id === tracking, now);
 	}
 	context.restore();
 
@@ -584,7 +589,7 @@ export function draw(context, view, mapTheme) {
 	}
 }
 
-function drawRecord(context, view, theme, record, xs, ys, count, highlighted) {
+function drawRecord(context, view, theme, record, xs, ys, count, highlighted, now) {
 	const argb = record.color >>> 0;
 	const opaque = (argb >>> 24) === 0 ? (argb | 0xFF000000) : argb;
 	const color = record.color !== 0 ? argbToRgba(opaque) : (theme.accent || 'rgba(255, 255, 255, 0.9)');
@@ -598,14 +603,14 @@ function drawRecord(context, view, theme, record, xs, ys, count, highlighted) {
 	if (settings.consist === 'block') {
 		const centerX = average(xs, count);
 		const centerY = average(ys, count);
-		const angle = carAngle(record, xs, ys, count, Math.min(count - 1, Math.floor(count / 2)));
+		const angle = carAngle(record, xs, ys, count, Math.min(count - 1, Math.floor(count / 2)), now);
 		const length = Math.max(1, (record.spacing * record.cars - 1) * view.scale);
 		drawCar(context, centerX, centerY, angle, length, Math.max(0.5, carWidth), color, outline, highlighted);
 		return;
 	}
 
 	for (let i = 0; i < count; i++) {
-		const angle = carAngle(record, xs, ys, count, i);
+		const angle = carAngle(record, xs, ys, count, i, now);
 		drawCar(context, xs[i], ys[i], angle, carLength, carWidth, color, outline, highlighted);
 	}
 }
@@ -618,14 +623,23 @@ function average(values, count) {
 	return count > 0 ? sum / count : 0;
 }
 
-function carAngle(record, xs, ys, count, index) {
+function carAngle(record, xs, ys, count, index, now) {
+	// Prefer the interpolated velocity: on a curve it is the rail tangent, while the chord between two
+	// car centres can rotate in visible steps as the sample points cross a rail joint.
+	const velocity = currentVelocity(record, now);
+	if (velocity) {
+		const i = Math.max(0, Math.min(count - 1, index)) * 2;
+		if (Math.hypot(velocity[i], velocity[i + 1]) > 1e-7) {
+			return Math.atan2(velocity[i + 1], velocity[i]);
+		}
+	}
 	if (count <= 1) {
-		return record.heading;
+		return headingAt(record, now);
 	}
 	let first = Math.max(0, index - 1);
 	let second = Math.min(count - 1, index + 1);
 	if (first === second) {
-		return record.heading;
+		return headingAt(record, now);
 	}
 	return Math.atan2(ys[second] - ys[first], xs[second] - xs[first]);
 }

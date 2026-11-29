@@ -325,6 +325,9 @@ public class MTRClient implements IPacket {
 		RegistryClient.registerNetworkReceiver(PACKET_UPDATE_SCHEDULE, packet -> ClientData.updateSchedule(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_OPEN_LIFT_TRACK_FLOOR_SCREEN, packet -> PacketTrainDataGuiClient.openLiftTrackFloorS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_OPEN_LIFT_CUSTOMIZATION_SCREEN, packet -> PacketTrainDataGuiClient.openLiftCustomizationS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_JUNCTION, packet -> PacketTrainDataGuiClient.receiveShuntJunctionS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_CLEAR, packet -> PacketTrainDataGuiClient.receiveShuntClearS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_STATUS, packet -> PacketTrainDataGuiClient.receiveShuntStatusS2C(Minecraft.getInstance(), packet));
 
 		RegistryClient.registerKeyBinding(KeyMappings.LIFT_MENU);
 
@@ -339,6 +342,9 @@ public class MTRClient implements IPacket {
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_ACCELERATE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_BRAKE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_TOGGLE_DOORS);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_TOGGLE);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_REVERSE);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_CONFIRM);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_1_NEGATIVE);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_2_NEGATIVE);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_3_NEGATIVE);

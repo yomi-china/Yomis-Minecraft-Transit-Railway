@@ -2,11 +2,12 @@ package mtr.data;
 
 import mtr.Items;
 import mtr.Keys;
+import mtr.MtrDebug;
 import mtr.block.BlockPSDAPGBase;
 import mtr.block.BlockPlatform;
-import mtr.MtrDebug;
 import mtr.packet.IPacket;
 import mtr.path.PathData;
+import mtr.shunt.ShuntConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -58,40 +59,27 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 	public final int spacing;
 	public final int width;
 	public final int trainCars;
-	/** How fast this train speeds up, in blocks per tick squared. */
 	public final float accelerationConstant;
-	/**
-	 * How fast this train slows down, in blocks per tick squared.
-	 * <p>
-	 * Kept a separate field rather than a rename of {@link #accelerationConstant}, because every addon compiled
-	 * against MTR reads that field and calls {@code Siding#getAccelerationConstant()} for "the rate at which
-	 * this train changes speed". Those still resolve, and for any setting that never separated the two rates
-	 * they still return the number they returned before: {@link #decelerationConstant} is initialised to
-	 * {@link #accelerationConstant} whenever no explicit braking rate is known.
-	 */
 	public final float decelerationConstant;
 	public final boolean isManualAllowed;
 	public boolean enablePredictiveBraking;
 	public boolean enableDelayedAcceleration;
-	/**
-	 * The highest speed this vehicle itself may run at, in km/h, or {@code 0} for "no limit of its own".
-	 * <p>
-	 * In MTR the speed of a train is decided by the rail it stands on. This field is the other half of that
-	 * rule: the speed a train actually runs at is {@code min(vehicle limit, rail limit)}, so a slow train stays
-	 * slow on a fast line, and even a fast train still obeys a slow bridge. The value belongs to the siding,
-	 * and it is copied into the train every tick, exactly like {@link #enableDelayedAcceleration}, so changing
-	 * it takes effect on trains that are already running instead of only on the next one to spawn.
-	 */
 	public int maxVehicleSpeed;
 	public final int maxManualSpeed;
 	public final int manualToAutomaticTime;
-	public final List<PathData> path;
+	public List<PathData> path;
 
-	protected final List<Double> distances;
+	protected List<Double> distances;
 	protected final int repeatIndex1;
 	protected final int repeatIndex2;
 	protected final Set<UUID> ridingEntities = new HashSet<>();
 	protected final SimpleContainer inventory;
+
+	protected int shuntState;
+	protected long shuntOwnerMost;
+	protected long shuntOwnerLeast;
+	protected float shuntSpeedLimit;
+	private boolean shuntRemoveRequested;
 
 	private final float railLength;
 	private Vec3[] cachedPositions;
@@ -141,18 +129,6 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		}
 	}
 
-	/**
-	 * The speed change a manual notch applies in one step, in blocks per tick.
-	 * <p>
-	 * Power notches spend {@link #accelerationConstant} and brake notches spend {@link #decelerationConstant},
-	 * so a train that brakes harder than it accelerates does exactly that under manual driving as well. The
-	 * neutral notch multiplies by zero and is therefore unaffected by which rate applies. This replaces the
-	 * old {@code notches * accelerationConstant} expression that made manual braking use the acceleration rate.
-	 *
-	 * @param notch        the manual notch, from {@link #EB} to {@link #P5}
-	 * @param ticksElapsed how many ticks this step covers
-	 * @return the signed speed delta to add to the current speed
-	 */
 	public final float getManualNotchSpeedChange(int notch, float ticksElapsed) {
 		final float multiplier = useLegacyManualNotch ? notch / 2.0f : getManualNotchAccelerationMultiplier(notch);
 		return multiplier >= 0 ? multiplier * accelerationConstant * ticksElapsed : multiplier * decelerationConstant * ticksElapsed;
@@ -184,28 +160,15 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return maxVehicleSpeed > 0 ? convertToBlocksPerTick(maxVehicleSpeed) : 0;
 	}
 
-	/**
-	 * Applies this vehicle's own limit to a speed the track would otherwise allow: the lower of the two wins.
-	 * A vehicle limit of {@code 0} means "unlimited", so the track value is returned untouched, which is what
-	 * keeps every world (and every addon) that never set one behaving exactly as it did before.
-	 *
-	 * @param railSpeed the speed limit the rail allows, in blocks per tick
-	 * @return the speed the train is actually allowed to run at, in blocks per tick
-	 */
 	public final float limitToVehicleSpeed(float railSpeed) {
 		final float vehicleSpeed = getMaxVehicleSpeedBlocksPerTick();
 		return vehicleSpeed > 0 && vehicleSpeed < railSpeed ? vehicleSpeed : railSpeed;
 	}
 
-	/** The vehicle's own speed limit in km/h, or {@code 0} when it has none. */
 	public final int getMaxVehicleSpeed() {
 		return maxVehicleSpeed;
 	}
 
-	/**
-	 * The distance needed to drop from {@code fromSpeed} to {@code toSpeed}, both in blocks per tick, using
-	 * this train's braking rate. Used wherever the driving logic asks "can I still stop in time?".
-	 */
 	public final double getBrakingDistance(float fromSpeed, float toSpeed) {
 		return 0.5 * ((double) fromSpeed * fromSpeed - (double) toSpeed * toSpeed) / decelerationConstant;
 	}
@@ -225,16 +188,12 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 	private static final String KEY_REVERSED = "reversed";
 	private static final String KEY_IS_CURRENTLY_MANUAL = "is_currently_manual";
 	private static final String KEY_IS_ON_ROUTE = "is_on_route";
+	private static final String KEY_SHUNT_STATE = "shunt_state";
 	private static final String KEY_TRAIN_TYPE = "train_type";
 	private static final String KEY_TRAIN_CUSTOM_ID = "train_custom_id";
 	private static final String KEY_RIDING_ENTITIES = "riding_entities";
 	private static final String KEY_CARGO = "cargo";
 
-	/**
-	 * The signature every addon compiled against MTR calls. It is deliberately kept exactly as it was: the
-	 * braking rate defaults to the acceleration rate, which is how a single rate behaved before they were
-	 * split, so an addon that only knows about acceleration keeps producing the train it always produced.
-	 */
 	public Train(long id, long sidingId, float railLength, String trainId, String baseTrainType, int trainCars, List<PathData> path, List<Double> distances, int repeatIndex1, int repeatIndex2, float accelerationConstant, boolean isManualAllowed, int maxManualSpeed, int manualToAutomaticTime) {
 		this(id, sidingId, railLength, trainId, baseTrainType, trainCars, path, distances, repeatIndex1, repeatIndex2, accelerationConstant, accelerationConstant, isManualAllowed, maxManualSpeed, manualToAutomaticTime);
 	}
@@ -321,6 +280,7 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		isCurrentlyManual = messagePackHelper.getBoolean(KEY_IS_CURRENTLY_MANUAL);
 
 		isOnRoute = messagePackHelper.getBoolean(KEY_IS_ON_ROUTE);
+		shuntState = messagePackHelper.getInt(KEY_SHUNT_STATE, 0);
 		messagePackHelper.iterateArrayValue(KEY_RIDING_ENTITIES, value -> ridingEntities.add(UUID.fromString(value.asStringValue().asString())));
 
 		SimpleContainer inventory1 = new SimpleContainer(trainCars);
@@ -445,10 +405,11 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 			ridingEntities.add(packet.readUUID());
 		}
 
-		// Appended after everything the previous build wrote. It has to be read here, at the end of the body,
-		// because addons append their own fields at the tail of this constructor and of writePacket; keeping
-		// ours strictly before theirs keeps both walks in step.
 		maxVehicleSpeed = packet.readInt();
+		shuntState = packet.readInt();
+		shuntOwnerMost = packet.readLong();
+		shuntOwnerLeast = packet.readLong();
+		shuntSpeedLimit = shuntState != 0 ? convertToBlocksPerTick(ShuntConstants.MAX_SPEED_KMH) : 0;
 
 		inventory = null;
 	}
@@ -467,6 +428,7 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		messagePacker.packString(KEY_TRAIN_TYPE).packString(baseTrainType);
 		messagePacker.packString(KEY_IS_CURRENTLY_MANUAL).packBoolean(isCurrentlyManual);
 		messagePacker.packString(KEY_IS_ON_ROUTE).packBoolean(isOnRoute);
+		messagePacker.packString(KEY_SHUNT_STATE).packInt(shuntState);
 
 		messagePacker.packString(KEY_RIDING_ENTITIES).packArrayHeader(ridingEntities.size());
 		for (final UUID uuid : ridingEntities) {
@@ -497,7 +459,7 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 
 	@Override
 	public int messagePackLength() {
-		return super.messagePackLength() + 12;
+		return super.messagePackLength() + 13;
 	}
 
 	@Override
@@ -517,8 +479,6 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		packet.writeFloat(railLength);
 		packet.writeFloat(speed);
 		packet.writeFloat(accelerationConstant);
-		// Appended right after the acceleration it belongs to. Client and server are the same build, so the
-		// reader in Train(FriendlyByteBuf) walks the exact same order.
 		packet.writeFloat(decelerationConstant);
 		packet.writeDouble(railProgress);
 		packet.writeFloat(elapsedDwellTicks);
@@ -542,6 +502,9 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		packet.writeInt(ridingEntities.size());
 		ridingEntities.forEach(packet::writeUUID);
 		packet.writeInt(maxVehicleSpeed);
+		packet.writeInt(shuntState);
+		packet.writeLong(shuntOwnerMost);
+		packet.writeLong(shuntOwnerLeast);
 	}
 
 	@Override
@@ -640,11 +603,6 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return path.size() - 1;
 	}
 
-	/**
-	 * Cumulative rail distance at a path index, for callers that need the local offset inside a rail.
-	 * A negative index means "before the first rail" and returns 0, so {@code getDistance(index - 1)}
-	 * can be used without a branch. The list is maintained by the simulation and must not be modified.
-	 */
 	public final double getDistance(int index) {
 		return index < 0 ? 0 : distances.get(index);
 	}
@@ -658,9 +616,6 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 			final RailType lastRail = railIndex > 0 ? path.get(railIndex - 1).rail.railType : thisRail;
 			railSpeed = Math.max(lastRail.canAccelerate ? lastRail.maxBlocksPerTick : RailType.getDefaultMaxBlocksPerTick(transportMode), speed);
 		}
-		// The rail is only half of the rule: the train's own limit caps it from above. Passing the result back
-		// through the same call site the autopilot uses also means addons reading this method see the speed the
-		// train will really run at, not just what the track would allow.
 		return limitToVehicleSpeed(railSpeed);
 	}
 
@@ -688,7 +643,81 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return isOnRoute;
 	}
 
+	public final boolean isShunting() {
+		return shuntState != 0;
+	}
+
+	public final int getShuntState() {
+		return shuntState;
+	}
+
+	public void setShuntState(int shuntState) {
+		this.shuntState = shuntState;
+	}
+
+	public void setShuntOwner(UUID uuid) {
+		shuntOwnerMost = uuid == null ? 0 : uuid.getMostSignificantBits();
+		shuntOwnerLeast = uuid == null ? 0 : uuid.getLeastSignificantBits();
+	}
+
+	public final boolean isShuntOwner(UUID uuid) {
+		return uuid != null && shuntOwnerMost == uuid.getMostSignificantBits() && shuntOwnerLeast == uuid.getLeastSignificantBits();
+	}
+
+	public final boolean hasShuntOwner() {
+		// The lock is vacant once the previous driver left, which lets the HUD offer a takeover instead of
+		// claiming somebody else is in charge.
+		return shuntOwnerMost != 0 || shuntOwnerLeast != 0;
+	}
+
+	public final boolean hasRiders() {
+		return !ridingEntities.isEmpty();
+	}
+
+	public void applyShuntPath(List<PathData> newPath, List<Double> newDistances, double newRailProgress, int stopIndex, boolean newReversed, boolean onRoute, boolean stop) {
+		if (newPath == null || newDistances == null || newPath.isEmpty() || newPath.size() != newDistances.size()) {
+			return;
+		}
+
+		path = newPath;
+		distances = newDistances;
+		railProgress = newRailProgress;
+		nextStoppingIndex = Mth.clamp(stopIndex, 0, newPath.size() - 1);
+		nextPlatformIndex = 0;
+		reversed = newReversed;
+		isOnRoute = onRoute;
+		elapsedDwellTicks = 0;
+		heldTicks = 0;
+		doorTarget = false;
+		isManualBrakingToReversal = false;
+		reversalTargetIndex = -1;
+		wasDecelerating = false;
+		shuntSpeedLimit = convertToBlocksPerTick(ShuntConstants.MAX_SPEED_KMH);
+		invalidatePositionCache();
+
+		if (stop) {
+			speed = 0;
+			manualNotch = -2;
+		}
+	}
+
+	public void shuntStop() {
+		speed = 0;
+		manualNotch = -2;
+	}
+
+	public void requestShuntRemoval() {
+		shuntRemoveRequested = true;
+	}
+
+	public boolean isShuntRemoveRequested() {
+		return shuntRemoveRequested;
+	}
+
 	public int getTotalDwellTicks() {
+		if (nextStoppingIndex < 0 || nextStoppingIndex >= path.size()) {
+			return 0;
+		}
 		return path.get(nextStoppingIndex).dwellTime * 10;
 	}
 
@@ -702,6 +731,12 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 	protected final void simulateTrain(Level world, float ticksElapsed, Depot depot) {
 		if (world == null) {
 			return;
+		}
+
+		if (isShunting() && (!Double.isFinite(railProgress) || !Float.isFinite(speed))) {
+			// A shunting path is the only motion source, so a broken number must not be carried forward.
+			railProgress = Double.isFinite(railProgress) ? railProgress : 0;
+			speed = 0;
 		}
 
 		try {
@@ -734,7 +769,7 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 				final float legacyDeceleration = accelerationConstant * ticksElapsed;
 				final float newDeceleration = legacyDeceleration == newAcceleration ? decelerationConstant * ticksElapsed : legacyDeceleration;
 
-				if (railProgress >= distances.get(distances.size() - 1) - (railLength - trainCars * spacing) / 2) {
+				if (!isShunting() && !distances.isEmpty() && railProgress >= distances.get(distances.size() - 1) - (railLength - trainCars * spacing) / 2) {
 					isOnRoute = false;
 					debugStopReport(world, "gui.mtr.debug_end_of_route", "");
 					manualNotch = -2;
@@ -754,10 +789,14 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 						}
 
 						final boolean isOppositeRail = isOppositeRail();
-						final boolean railBlocked = isRailBlocked(getIndex(0, spacing, true) + (isOppositeRail ? 2 : 1));
+						// A shunting movement is dispatched by its driver and the shuttle never publishes its own
+						// occupancy, so the block map could only ever hold it for a train that cannot see it back.
+						// The whole avoidance path is therefore skipped while shunting instead of half-applied.
+						final boolean railBlocked = !isShunting() && isRailBlocked(getIndex(0, spacing, true) + (isOppositeRail ? 2 : 1));
 
 						if (totalDwellTicks == 0) {
-							tempDoorOpen = false;
+							// Shunting paths carry no dwell time, so doors follow the driver's toggle instead of a platform.
+							tempDoorOpen = isShunting() && openDoors();
 							if (railBlocked && !isCurrentlyManual) {
 								heldTicks += ticksElapsed;
 							}
@@ -787,7 +826,9 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 					else {
 						if (!world.isClientSide()) {
 							final int checkIndex = getIndex(0, spacing, true) + 1;
-							if (isRailBlocked(checkIndex)) {
+							if (isRailBlocked(checkIndex) && !isShunting()) {
+								// A shunting path has no dwell indices, so a stale target here would make the train
+								// jump to the path end when it later crosses that index. Blocks are ignored instead.
 								nextStoppingIndex = checkIndex - 1;
 								debugStopReport(world, "gui.mtr.debug_rail_blocked", "checkIdx=" + checkIndex);
 							} else if (!isCurrentlyManual && nextPlatformIndex > 0 && nextPlatformIndex < path.size()) {
@@ -956,6 +997,13 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 				manualNotch = -2;
 			}
 
+			if (isShunting() && !path.isEmpty()) {
+				// Keep a shunting train inside its private path: an out-of-range progress would extrapolate
+				// the cars off the rail ends and look like a teleport.
+				final double shuntTail = distances.get(distances.size() - 1);
+				railProgress = Double.isFinite(railProgress) ? Mth.clamp(railProgress, 0, shuntTail) : 0;
+			}
+
 			if (!path.isEmpty()) {
 				final Vec3[] positions;
 				if (cachedPositions != null && cachedPositions.length == trainCars + 1 && ticksElapsed == 0) {
@@ -997,7 +1045,25 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 				}
 			}
 		} catch (Exception e) {
-			e.printStackTrace();
+			reportSimulationError(world, e);
+		}
+	}
+
+	private String lastSimulationError = "";
+
+	private void reportSimulationError(Level world, Exception exception) {
+		// simulateTrain swallows exceptions, which would leave a shunting train frozen with its old speed until
+		// something else moves it. A failure that repeats every tick would otherwise print an identical stack
+		// trace forever and bury the log, so both the trace and the report are emitted once per distinct message.
+		final String text = exception.getClass().getSimpleName() + ": " + exception.getMessage();
+		if (text.equals(lastSimulationError)) {
+			return;
+		}
+		lastSimulationError = text;
+		exception.printStackTrace();
+
+		if (isShunting()) {
+			MtrDebug.debugMessage(world, ridingEntities, Component.literal("§c[SHUNT] " + text));
 		}
 	}
 
@@ -1102,7 +1168,8 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 	 */
 	private float getManualSpeedLimit() {
 		final RailType railType = convertMaxManualSpeed(maxManualSpeed);
-		return limitToVehicleSpeed(railType == null ? RailType.IRON.maxBlocksPerTick : railType.maxBlocksPerTick);
+		final float limit = limitToVehicleSpeed(railType == null ? RailType.IRON.maxBlocksPerTick : railType.maxBlocksPerTick);
+		return isShunting() && shuntSpeedLimit > 0 ? Math.min(limit, shuntSpeedLimit) : limit;
 	}
 
 	private float getPredictiveBrakingSpeed() {

@@ -10,6 +10,7 @@ import mtr.mappings.ScreenMapper;
 import mtr.mappings.Text;
 import mtr.mappings.UtilitiesClient;
 import mtr.packet.PacketTrainDataGuiClient;
+import mtr.render.RenderDrivingOverlay;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -101,6 +102,7 @@ public class ConfigScreen extends ScreenMapper implements IGui {
 		});
 		buttonEnableRecommendedSpeed = UtilitiesClient.newButton(BUTTON_HEIGHT, Text.literal(""), button -> {
 			enableRecommendedSpeed = Config.setEnableRecommendedSpeed(!enableRecommendedSpeed);
+			RenderDrivingOverlay.resetRecommendedSpeed();
 			setButtonText(button, enableRecommendedSpeed);
 		});
 		buttonLanguageOptions = UtilitiesClient.newButton(BUTTON_HEIGHT, Text.literal(""), button -> {

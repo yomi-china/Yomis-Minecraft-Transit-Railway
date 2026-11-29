@@ -830,3 +830,27 @@ body[data-theme="light"] .welcome-notice {
 	z-index: 10;
 	margin: 16px var(--welcome-gutter);
 }
+
+/*
+ * The canvas animates behind the sheet, and that backdrop blur is recomposited whenever the canvas
+ * changes. On phones and touch devices a smaller radius keeps the glass character at a fraction of
+ * the compositor cost; desktop keeps the full 24px.
+ */
+@media (max-width: 720px), (pointer: coarse) {
+	.welcome-sheet,
+	body[data-theme="light"] .welcome-sheet {
+		-webkit-backdrop-filter: blur(12px);
+		backdrop-filter: blur(12px);
+	}
+
+	.welcome-appbar,
+	body[data-theme="light"] .welcome-appbar {
+		-webkit-backdrop-filter: blur(9px);
+		backdrop-filter: blur(9px);
+	}
+
+	.welcome-help-bubble {
+		-webkit-backdrop-filter: blur(10px);
+		backdrop-filter: blur(10px);
+	}
+}

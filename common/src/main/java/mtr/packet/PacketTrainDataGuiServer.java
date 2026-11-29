@@ -26,6 +26,8 @@ import mtr.data.TicketSystem;
 import mtr.data.TransportMode;
 import mtr.mappings.BlockEntityMapper;
 import mtr.mappings.Utilities;
+import mtr.shunt.ShuntJunction;
+import mtr.shunt.ShuntOption;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -517,6 +519,59 @@ public class PacketTrainDataGuiServer extends PacketTrainDataBase {
 			final boolean pressingDoors = packet.readBoolean();
 			minecraftServer.execute(() -> railwayData.railwayDataDriveTrainModule.drive(player, pressingAccelerate, pressingBrake, pressingDoors));
 		}
+	}
+
+	public static void receiveShuntActionC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
+		final RailwayData railwayData = RailwayData.getInstance(player.level());
+		if (railwayData != null) {
+			final long trainId = packet.readLong();
+			final int action = packet.readUnsignedByte();
+			minecraftServer.execute(() -> railwayData.shuntManager.handleAction(player, trainId, action));
+		}
+	}
+
+	public static void receiveShuntSelectC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
+		final RailwayData railwayData = RailwayData.getInstance(player.level());
+		if (railwayData != null) {
+			final long trainId = packet.readLong();
+			final int requestId = packet.readInt();
+			final int option = packet.readUnsignedByte();
+			minecraftServer.execute(() -> railwayData.shuntManager.handleSelect(player, trainId, requestId, option));
+		}
+	}
+
+	public static void sendShuntJunctionS2C(ServerPlayer player, long trainId, int requestId, ShuntJunction junction, float junctionDistance) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeInt(requestId);
+		packet.writeLong(junction.node.asLong());
+		packet.writeInt(junction.options.size());
+		for (final ShuntOption option : junction.options) {
+			packet.writeFloat(option.relativeAngleDeg);
+			packet.writeInt(option.speedLimit);
+			packet.writeFloat(option.firstRailLength);
+		}
+		packet.writeFloat(junctionDistance);
+		packet.writeInt(junction.defaultIndex);
+		Registry.sendToPlayer(player, PACKET_SHUNT_JUNCTION, packet);
+	}
+
+	public static void sendShuntClearS2C(ServerPlayer player, long trainId, int requestId, int reason, int chosenIndex) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeInt(requestId);
+		packet.writeByte(reason);
+		packet.writeByte(chosenIndex);
+		Registry.sendToPlayer(player, PACKET_SHUNT_CLEAR, packet);
+	}
+
+	public static void sendShuntStatusS2C(ServerPlayer player, long trainId, int state, int reason, int arg) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeByte(state);
+		packet.writeByte(reason);
+		packet.writeInt(arg);
+		Registry.sendToPlayer(player, PACKET_SHUNT_STATUS, packet);
 	}
 
 	public static void receivePressLiftButtonC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {

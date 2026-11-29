@@ -51,6 +51,12 @@ public interface IPacket {
 	ResourceLocation PACKET_CLEAR_TRAINS = new ResourceLocation(MTR.MOD_ID, "packet_clear_trains");
 	ResourceLocation PACKET_SIGN_TYPES = new ResourceLocation(MTR.MOD_ID, "packet_sign_types");
 	ResourceLocation PACKET_DRIVE_TRAIN = new ResourceLocation(MTR.MOD_ID, "packet_drive_train");
+
+	ResourceLocation PACKET_SHUNT_ACTION = new ResourceLocation(MTR.MOD_ID, "packet_shunt_action");
+	ResourceLocation PACKET_SHUNT_SELECT = new ResourceLocation(MTR.MOD_ID, "packet_shunt_select");
+	ResourceLocation PACKET_SHUNT_JUNCTION = new ResourceLocation(MTR.MOD_ID, "packet_shunt_junction");
+	ResourceLocation PACKET_SHUNT_CLEAR = new ResourceLocation(MTR.MOD_ID, "packet_shunt_clear");
+	ResourceLocation PACKET_SHUNT_STATUS = new ResourceLocation(MTR.MOD_ID, "packet_shunt_status");
 	ResourceLocation PACKET_PRESS_LIFT_BUTTON = new ResourceLocation(MTR.MOD_ID, "packet_press_lift_button");
 	ResourceLocation PACKET_ADD_BALANCE = new ResourceLocation(MTR.MOD_ID, "packet_add_balance");
 	ResourceLocation PACKET_PIDS_UPDATE = new ResourceLocation(MTR.MOD_ID, "packet_pids_update");

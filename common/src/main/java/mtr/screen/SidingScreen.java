@@ -51,6 +51,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 	private final WidgetBetterTextField textFieldDeceleration;
 	private final WidgetBetterTextField textFieldMaxVehicleSpeed;
 	private final WidgetBetterCheckbox buttonIsManual;
+	private final WidgetBetterCheckbox buttonShuntMode;
 	private final WidgetBetterCheckbox buttonPredictiveBraking;
 	private final WidgetBetterCheckbox buttonDelayedAcceleration;
 	private final WidgetShorterSlider sliderMaxManualSpeed;
@@ -100,6 +101,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			setIsSelectingTrain(false);
 		});
 		buttonPredictiveBraking = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.predictive_braking"), checked -> setIsSelectingTrain(false));
+		buttonShuntMode = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_mode"), checked -> setIsSelectingTrain(false));
 		buttonDelayedAcceleration = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.delayed_acceleration"), checked -> setIsSelectingTrain(false));
 		sliderMaxManualSpeed = new WidgetShorterSlider(0, MAX_TRAINS_WIDTH, RailType.DIAMOND.ordinal(), this::speedSliderFormatter, null);
 		buttonUnlimitedTrains = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.unlimited_vehicles"), checked -> {
@@ -175,6 +177,8 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		textFieldMaxVehicleSpeed.setResponder(text -> setIsSelectingTrain(false));
 
 		IDrawing.setPositionAndWidth(buttonIsManual, SQUARE_SIZE, SQUARE_SIZE * 6 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, width - textWidth - SQUARE_SIZE * 2);
+		buttonShuntMode.setChecked(savedRailBase.getShuntMode());
+		IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, Math.max(80, width - textWidth - MAX_TRAINS_WIDTH - SQUARE_SIZE * 2 - TEXT_FIELD_PADDING));
 
 		UtilitiesClient.setWidgetX(sliderMaxManualSpeed, SQUARE_SIZE + textWidth);
 		UtilitiesClient.setWidgetY(sliderMaxManualSpeed, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT);
@@ -195,6 +199,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			addDrawableChild(buttonDelayedAcceleration);
 			addDrawableChild(textFieldMaxVehicleSpeed);
 			addDrawableChild(buttonIsManual);
+			addDrawableChild(buttonShuntMode);
 			addDrawableChild(sliderMaxManualSpeed);
 		}
 	}
@@ -223,7 +228,9 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 				// The label of the vehicle speed limit sits outside its field, on the left of it.
 				guiGraphics.drawString(font, MAX_VEHICLE_SPEED_TEXT, vehicleSpeedLabelX(), checkboxRowY() + (SQUARE_SIZE - TEXT_HEIGHT) / 2, ARGB_WHITE);
 				if (buttonIsManual.selected()) {
-					guiGraphics.drawString(font, MAX_MANUAL_SPEED, SQUARE_SIZE, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
+					if (!buttonShuntMode.selected()) {
+						guiGraphics.drawString(font, MAX_MANUAL_SPEED, SQUARE_SIZE, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
+					}
 					guiGraphics.drawString(font, MANUAL_TO_AUTOMATIC_TIME, SQUARE_SIZE, SQUARE_SIZE * 8 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
 				}
 			}
@@ -303,6 +310,10 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		// actually changed, so simply opening and closing the screen changes nothing and logs nothing.
 		if (maxVehicleSpeed != savedRailBase.getMaxVehicleSpeed()) {
 			savedRailBase.setMaxVehicleSpeed(maxVehicleSpeed, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		}
+		final boolean shuntMode = buttonIsManual.selected() && buttonShuntMode.selected();
+		if (shuntMode != savedRailBase.getShuntMode()) {
+			savedRailBase.setShuntMode(shuntMode, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
 		}
 		super.onClose();
 	}
@@ -423,10 +434,11 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		textFieldAcceleration.visible = !isSelectingTrain;
 		textFieldDeceleration.visible = !isSelectingTrain;
 		buttonIsManual.visible = !isSelectingTrain;
+		buttonShuntMode.visible = !isSelectingTrain && buttonIsManual.selected();
 		buttonPredictiveBraking.visible = !isSelectingTrain;
 		buttonDelayedAcceleration.visible = !isSelectingTrain;
 		textFieldMaxVehicleSpeed.visible = !isSelectingTrain;
-		sliderMaxManualSpeed.visible = !isSelectingTrain && buttonIsManual.selected();
+		sliderMaxManualSpeed.visible = !isSelectingTrain && buttonIsManual.selected() && !buttonShuntMode.selected();
 		sliderDwellTimeMin.visible = !isSelectingTrain && buttonIsManual.selected();
 		sliderDwellTimeSec.visible = !isSelectingTrain && buttonIsManual.selected();
 		buttonSelectTrain.setMessage(TrainClientRegistry.getTrainProperties(savedRailBase.getTrainId()).name);

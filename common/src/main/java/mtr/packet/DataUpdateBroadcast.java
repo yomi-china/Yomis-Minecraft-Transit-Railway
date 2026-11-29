@@ -10,13 +10,6 @@ import net.minecraft.world.level.Level;
 
 import java.util.UUID;
 
-/**
- * The downstream effects of a railway data change, from either the in-game packet path or the web
- * dashboard: notify other players, refresh the caches, refresh the external map plugins.
- *
- * Shared so both paths produce identical effects. Two copies would drift, and the symptom would be a change
- * that looks applied to its author and is invisible to everyone else.
- */
 public final class DataUpdateBroadcast {
 
 	private DataUpdateBroadcast() {

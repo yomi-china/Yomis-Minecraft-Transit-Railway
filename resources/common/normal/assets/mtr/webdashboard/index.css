@@ -197,6 +197,19 @@ body[data-view="dashboard"] .shell {
 
 /* ---------------------------------------------------------------- topbar */
 
+/* Text the page needs and the eye does not: the bar carries the actions, not a lettered logo. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
 .topbar {
 	position: relative;
 	z-index: 4;
@@ -232,21 +245,14 @@ body[data-view="dashboard"] .shell {
 	fill: currentColor;
 }
 
-.topbar__title {
-	margin: 0;
-	min-width: 0;
+.topbar__world {
+	max-width: 180px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ui-text);
-	font-size: 15px;
-	line-height: 20px;
-	font-weight: 700;
-	letter-spacing: -0.01em;
-}
-
-.topbar__world {
-	display: none;
+	color: var(--ui-muted);
+	font-size: 11.5px;
+	line-height: 16px;
 }
 
 .topbar__actions {
@@ -254,6 +260,32 @@ body[data-view="dashboard"] .shell {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+}
+
+/* Icon-only buttons name themselves on hover and on keyboard focus, instead of a native title a second later. */
+.topbar__actions .icon-button[data-tip] {
+	position: relative;
+}
+
+.topbar__actions .icon-button[data-tip]:hover::after,
+.topbar__actions .icon-button[data-tip]:focus-visible::after {
+	content: attr(data-tip);
+	position: absolute;
+	top: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 80;
+	padding: 4px 8px;
+	border-radius: 6px;
+	background: var(--ui-surface-solid);
+	color: var(--ui-text);
+	font-size: 11px;
+	line-height: 14px;
+	font-weight: 400;
+	letter-spacing: 0;
+	white-space: nowrap;
+	box-shadow: var(--ui-shadow-soft);
+	pointer-events: none;
 }
 
 .topbar .button--text {
@@ -363,7 +395,7 @@ body[data-view="dashboard"] .shell {
 .badge--muted {
 	height: auto;
 	padding: 0;
-	font-size: 10.5px;
+	font-size: 11px;
 }
 
 .badge--muted[data-state="editable"] {
@@ -662,34 +694,151 @@ body[data-view="dashboard"] .shell {
 
 .sidebar__tabs {
 	flex: 0 0 auto;
-	padding: 8px 16px 0;
+	padding: 12px 16px 0;
 }
 
 .sidebar__filters {
 	flex: 0 0 auto;
-	padding: 16px 16px 0;
+	padding: 12px 16px 0;
+}
+
+/*
+ * A quiet command-search in the sidebar header. At rest it is a compact pill that carries its own shortcut;
+ * click or Ctrl/Cmd+K stretches it to the header width. It sits in normal flow, so the list starts below it
+ * and nothing is ever cut or hazed by it.
+ */
+.sidebar__stage {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.search-wrap {
+	position: relative;
+	flex: 0 0 auto;
+	align-self: flex-start;
+	margin: 12px 16px 0;
+	width: 150px;
+	transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sidebar__search {
-	flex: 0 0 auto;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 48px;
-	margin: 16px 16px 0;
-	padding: 0 8px 0 16px;
-	border: 1px solid var(--ui-line);
+	position: relative;
+	width: 100%;
+	height: 40px;
+	border: 0;
 	border-radius: var(--ui-radius-pill);
-	background: transparent;
-	box-shadow: 0 0 0 0 transparent;
+	/* A tint of the text colour, so the pill reads in both themes without a border. */
+	background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+	overflow: hidden;
 	transition:
-		border-color 180ms var(--ui-ease),
-		box-shadow 180ms var(--ui-ease);
+		background-color 150ms var(--ui-ease),
+		box-shadow 150ms var(--ui-ease);
+}
+
+.sidebar__search:hover {
+	background: color-mix(in srgb, var(--ui-text) 9%, transparent);
 }
 
 .sidebar__search:focus-within {
-	border-color: var(--ui-focus-border);
 	box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+/*
+ * Tabbed into while still closed, the pill only had the 12% halo, which reads as nothing. Give it the same
+ * ring every other control gets. Once open, the caret in the field is the indicator.
+ */
+.sidebar__search:has(.search__trigger:focus-visible) {
+	outline: 2px solid var(--ui-accent-text);
+	outline-offset: 2px;
+}
+
+.sidebar__search[data-pressed="true"] {
+	transform: scale(0.97);
+	transition: transform 380ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.search__trigger,
+.search__field {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+}
+
+.search__trigger {
+	width: max-content;
+	padding: 0 8px 0 14px;
+	border: 0;
+	background: none;
+	color: var(--ui-text-2);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: opacity 180ms var(--ui-ease) 60ms, filter 180ms var(--ui-ease) 60ms;
+}
+
+.search__field {
+	padding: 0 8px 0 14px;
+	opacity: 0;
+	filter: blur(4px);
+	pointer-events: none;
+	transition: opacity 120ms var(--ui-ease), filter 120ms var(--ui-ease);
+}
+
+.sidebar__search[data-open="true"] .search__trigger {
+	opacity: 0;
+	filter: blur(4px);
+	pointer-events: none;
+	transition-delay: 0ms;
+	transition-duration: 120ms;
+}
+
+.sidebar__search[data-open="true"] .search__field {
+	opacity: 1;
+	filter: blur(0);
+	pointer-events: auto;
+	transition: opacity 180ms var(--ui-ease) 60ms, filter 180ms var(--ui-ease) 60ms;
+}
+
+.search__keys {
+	display: flex;
+	gap: 4px;
+	margin-left: 2px;
+}
+
+.search__key {
+	min-width: 20px;
+	height: 20px;
+	padding: 0 5px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+	color: var(--ui-muted);
+	font-family: inherit;
+	font-size: 10.5px;
+	line-height: 1;
+	font-weight: 500;
+	transition:
+		background-color 150ms var(--ui-ease),
+		color 75ms var(--ui-ease);
+}
+
+.search__key[data-on="true"] {
+	background: color-mix(in srgb, var(--ui-text) 16%, transparent);
+	color: var(--ui-text);
+}
+
+.search__key--esc {
+	flex: 0 0 auto;
 }
 
 .search__icon {
@@ -733,9 +882,9 @@ body[data-view="dashboard"] .shell {
 	overscroll-behavior: contain;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	margin-top: 8px;
-	padding: 0 8px 16px;
+	gap: 4px;
+	margin-top: 16px;
+	padding: 0 8px 8px;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ui-line-strong) transparent;
 }
@@ -764,11 +913,11 @@ body[data-view="dashboard"] .shell {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 4px;
-	height: 48px;
+	height: 40px;
 	padding: 0;
-	border: 1px solid var(--ui-line);
-	border-radius: var(--ui-radius-pill);
-	background: color-mix(in srgb, var(--ui-text) 3.5%, transparent);
+	border: 0;
+	border-radius: 0;
+	background: transparent;
 	touch-action: none;
 	user-select: none;
 }
@@ -777,13 +926,13 @@ body[data-view="dashboard"] .shell {
 	position: relative;
 	z-index: 1;
 	width: 100%;
-	height: 46px;
+	height: 40px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: var(--ui-radius-pill);
+	border: 0;
+	border-radius: 0;
 	background: transparent;
 	color: var(--ui-muted);
 	font: inherit;
@@ -827,18 +976,16 @@ body[data-view="dashboard"] .shell {
 .tabs::before {
 	content: "";
 	position: absolute;
-	top: 0;
+	bottom: 0;
 	left: 0;
 	z-index: 0;
-	width: var(--tabs-indicator-w, 0px);
-	height: 46px;
+	width: 22px;
+	height: 2px;
 	border: 0;
-	border-radius: var(--ui-radius-pill);
-	background: var(--ui-accent-soft);
-	transform: translateX(var(--tabs-indicator-x, 0px));
-	transition:
-		transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-		width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+	border-radius: 2px;
+	background: var(--ui-accent-text);
+	transform: translateX(calc(var(--tabs-indicator-x, 0px) + (var(--tabs-indicator-w, 0px) - 22px) / 2));
+	transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 	pointer-events: none;
 }
 
@@ -881,6 +1028,13 @@ body[data-view="dashboard"] .shell {
 	color: var(--ui-text-2);
 }
 
+.chip:disabled {
+	opacity: 0.45;
+	cursor: default;
+	background-color: transparent;
+	color: var(--ui-muted);
+}
+
 .chip[aria-pressed="true"] {
 	border-color: var(--ui-accent-border);
 	background-color: var(--ui-accent-soft);
@@ -897,7 +1051,7 @@ body[data-view="dashboard"] .shell {
 }
 
 .chip__count {
-	font-size: 10px;
+	font-size: 11px;
 	font-variant-numeric: tabular-nums;
 	color: var(--ui-muted);
 }
@@ -1013,7 +1167,7 @@ body[data-view="dashboard"] .shell {
 	border-radius: 4px;
 	background-color: var(--ui-surface-input);
 	color: var(--ui-muted);
-	font-size: 10px;
+	font-size: 11px;
 	line-height: 14px;
 	font-weight: 400;
 	letter-spacing: 0.02em;
@@ -1102,6 +1256,7 @@ body[data-view="dashboard"] .shell {
 /* empty state */
 
 .empty {
+	margin-top: 0;
 	padding: 32px 24px;
 	text-align: center;
 }
@@ -1125,6 +1280,26 @@ body[data-view="dashboard"] .shell {
 	color: var(--ui-muted);
 	font-size: 12px;
 	line-height: 18px;
+}
+
+/* ---------------------------------------------------------------- sidebar readout */
+
+/*
+ * The panel is full height by design, so a short list leaves air below it. The readout is the bottom anchor:
+ * a hairline and one live count, no new controls.
+ */
+.sidebar__foot {
+	flex: 0 0 auto;
+	padding: 8px 16px 10px;
+	border-top: 1px solid var(--ui-line);
+}
+
+.sidebar__count {
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	letter-spacing: 0.01em;
+	font-variant-numeric: tabular-nums;
 }
 
 /* ---------------------------------------------------------------- map panel */
@@ -1259,6 +1434,66 @@ body[data-view="dashboard"] .shell {
 	backdrop-filter: blur(14px);
 }
 
+/* The save toast: one line, one undo, floating over the map's bottom edge. */
+.save-toast {
+	position: absolute;
+	left: 50%;
+	bottom: 24px;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 40px;
+	padding: 0 8px 0 16px;
+	border-radius: var(--ui-radius-pill);
+	background: var(--ui-map-glass-strong);
+	box-shadow: var(--ui-shadow-soft);
+	-webkit-backdrop-filter: blur(18px) saturate(130%);
+	backdrop-filter: blur(18px) saturate(130%);
+	transform: translateX(-50%);
+	animation: save-toast-in 200ms var(--ui-ease) both;
+}
+
+.save-toast__text {
+	color: var(--ui-map-text);
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+}
+
+.save-toast[data-state="error"] .save-toast__text {
+	color: var(--ui-danger);
+}
+
+.save-toast__undo {
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--ui-radius-pill);
+	background: transparent;
+	color: var(--ui-accent-text);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+	transition: background-color var(--ui-fast) var(--ui-ease);
+}
+
+.save-toast__undo:hover {
+	background: var(--ui-accent-soft);
+}
+
+@keyframes save-toast-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 6px);
+	}
+	to {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+}
+
 .map-editing-bar {
 	position: absolute;
 	top: 16px;
@@ -1295,7 +1530,7 @@ body[data-view="dashboard"] .shell {
 	border-radius: 6px;
 	background-color: rgba(255, 255, 255, 0.08);
 	color: var(--ui-map-muted);
-	font-size: 10.5px;
+	font-size: 11px;
 	line-height: 14px;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -1616,7 +1851,7 @@ body[data-view="dashboard"] .shell {
 	position: relative;
 	flex: 1 1 auto;
 	min-width: 0;
-	height: 150px;
+	height: 110px;
 	border-radius: var(--ui-radius-sm);
 	background-color: #000000;
 	background-image:
@@ -2174,6 +2409,37 @@ body[data-view="dashboard"] .shell {
 	min-height: 44px;
 }
 
+/*
+ * The discard bar replaces a native confirm(): a strip inside the card, text on its own line and actions
+ * right-aligned, both on the small button step. It never animates the card's transform or opacity.
+ */
+.edit-card__confirm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 16px;
+	padding: 12px 0;
+	border-top: 1px solid var(--ui-line);
+}
+
+.edit-card__confirm-text {
+	margin: 0;
+	color: var(--ui-warning);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.edit-card__confirm-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.edit-card__confirm .button {
+	min-height: 32px;
+	padding: 0 12px;
+}
+
 /* ---------------------------------------------------------------- focus and accessibility */
 
 .chip:focus-visible,
@@ -2207,6 +2473,14 @@ body[data-theme="light"] .map-controls .icon-button {
 
 body[data-theme="light"] .button--filled {
 	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+/*
+ * A white station colour would disappear on the light glass. The ring keeps every swatch readable without
+ * changing the colour the player chose.
+ */
+body[data-view="dashboard"][data-theme="light"] .row__swatch {
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -2318,6 +2592,14 @@ body[data-theme="light"] .button--filled {
 	gap: 4px;
 	padding: 16px;
 	border-right: 1px solid var(--ui-line);
+}
+
+.settings__note {
+	margin: auto 0 0;
+	padding: 12px 12px 4px;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
 }
 
 .settings__nav-item {
@@ -2792,7 +3074,7 @@ body[data-theme="light"] .button--filled {
 .overlay-toast__section-title {
 	margin: 0;
 	color: var(--ui-muted);
-	font-size: 10.5px;
+	font-size: 11px;
 	line-height: 14px;
 	font-weight: 700;
 	letter-spacing: 0.09em;
@@ -3107,10 +3389,6 @@ body[data-theme="light"] .button--filled {
 		gap: 16px;
 	}
 
-	.topbar__title {
-		font-size: 14px;
-	}
-
 	.topbar__world {
 		display: none;
 	}
@@ -3134,14 +3412,15 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.sidebar__filters {
-		padding: 16px 16px 0;
+		padding: 12px 16px 0;
 	}
 
 	.sidebar__search {
-		margin: 16px 16px 0;
+		margin: 0;
 	}
 
 	.sidebar__list {
+		margin-top: 16px;
 		padding: 0 8px 16px;
 	}
 
@@ -3179,11 +3458,6 @@ body[data-theme="light"] .button--filled {
 
 	.topbar__brand {
 		gap: 8px;
-	}
-
-	.topbar__title {
-		font-size: 13px;
-		line-height: 18px;
 	}
 
 	.badge--muted {
@@ -3240,16 +3514,17 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.sidebar__filters {
-		padding: 16px 16px 0;
+		padding: 12px 16px 0;
 	}
 
 	.sidebar__search {
-		margin: 16px 16px 0;
-		height: 48px;
+		margin: 0;
+		height: 40px;
 	}
 
 	.sidebar__list {
-		margin-top: 8px;
+		margin-top: 0;
+		margin-top: 16px;
 		padding: 0 8px 16px;
 	}
 
@@ -3273,7 +3548,7 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.row__summary {
-		font-size: 10.5px;
+		font-size: 11px;
 	}
 
 	.map-controls {
@@ -3307,10 +3582,6 @@ body[data-theme="light"] .button--filled {
 }
 
 @media (max-width: 380px) {
-	.topbar__title {
-		max-width: 92px;
-	}
-
 	#status-badge [data-i18n] {
 		display: none;
 	}
@@ -3335,9 +3606,16 @@ body[data-theme="light"] .button--filled {
 	.edit-card,
 	.badge__dot,
 	.icon-button.is-busy svg,
-	.map-controls .icon-button.is-loading {
+	.map-controls .icon-button.is-loading,
+	.sidebar__search,
+	.search__trigger,
+	.search__field {
 		animation: none !important;
 		transition: none !important;
+	}
+
+	.sidebar__search[data-pressed="true"] {
+		transform: none;
 	}
 
 	*,

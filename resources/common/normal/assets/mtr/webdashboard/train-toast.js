@@ -1,4 +1,4 @@
-import { f, t } from './i18n.js?v=65';
+import { f, t } from './i18n.js?v=100';
 
 let elements = null;
 let handlers = {};

@@ -7,7 +7,9 @@
 // 30fps cap be a real cap rather than an aspiration.
 
 const FRAME_INTERVAL = 1000 / 30;
+const FRAME_INTERVAL_LOW = 1000 / 24;
 const MAX_DPR = 2;
+const MAX_DPR_LOW = 1.5;
 const THEME_EVENT = 'mtr-themechange';
 const ART_WIDTH = 2400;
 const ART_HEIGHT = 1500;
@@ -415,6 +417,14 @@ export function mount(canvas) {
 	const motionQuery = typeof window !== 'undefined' && window.matchMedia
 		? window.matchMedia('(prefers-reduced-motion: reduce)')
 		: null;
+	// Touch and low-core machines get a lighter frame: half the pixels (1.5 instead of 2 DPR) at 24fps.
+	const coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+		&& window.matchMedia('(pointer: coarse)').matches;
+	const lowPower = typeof navigator !== 'undefined'
+		&& (((navigator.hardwareConcurrency || 8) <= 4) || ((navigator.deviceMemory || 8) <= 4));
+	const lowQuality = coarsePointer || lowPower;
+	const frameInterval = lowQuality ? FRAME_INTERVAL_LOW : FRAME_INTERVAL;
+	const dprCap = lowQuality ? MAX_DPR_LOW : MAX_DPR;
 
 	let reduceMotion = Boolean(motionQuery && motionQuery.matches);
 	let width = 0;
@@ -425,6 +435,8 @@ export function mount(canvas) {
 	let enabled = false;
 	let running = false;
 	let destroyed = false;
+	let built = false;
+	let buildHandle = 0;
 	let rafId = 0;
 	let lastTime = 0;
 	let resizeTimer = 0;
@@ -432,14 +444,14 @@ export function mount(canvas) {
 	let palette = readPalette();
 
 	function resize() {
-		if (destroyed) {
+		if (destroyed || !enabled) {
 			return;
 		}
 
 		const rect = canvas.getBoundingClientRect();
 		const nextWidth = Math.max(1, Math.round(rect.width));
 		const nextHeight = Math.max(1, Math.round(rect.height));
-		const nextDpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+		const nextDpr = Math.min(dprCap, window.devicePixelRatio || 1);
 
 		if (nextWidth === width && nextHeight === height && nextDpr === dpr && staticCanvas) {
 			return;
@@ -454,6 +466,7 @@ export function mount(canvas) {
 
 		network = buildNetwork(seed, width, height);
 		renderStatic();
+		built = true;
 
 		if (reduceMotion && enabled) {
 			renderFrame(0);
@@ -464,7 +477,9 @@ export function mount(canvas) {
 		const paintWidth = width + PADDING * 2;
 		const paintHeight = height + PADDING * 2;
 
-		staticCanvas = document.createElement('canvas');
+		if (!staticCanvas) {
+			staticCanvas = document.createElement('canvas');
+		}
 		staticCanvas.width = Math.max(1, Math.round(paintWidth * dpr));
 		staticCanvas.height = Math.max(1, Math.round(paintHeight * dpr));
 
@@ -537,31 +552,34 @@ export function mount(canvas) {
 			const b = pointAt(segment, end);
 			const u0 = Math.min(1, Math.max(0, (start - tail) / flow.span));
 			const u1 = Math.min(1, Math.max(0, (end - tail) / flow.span));
-			const a0 = flow.alpha * palette.flowAlphaScale * (0.12 + 0.88 * Math.pow(u0, 1.4));
-			const a1 = flow.alpha * palette.flowAlphaScale * (0.12 + 0.88 * Math.pow(u1, 1.4));
+			const alpha = (flow.alpha * palette.flowAlphaScale * (0.12 + 0.88 * Math.pow(u0, 1.4))
+				+ flow.alpha * palette.flowAlphaScale * (0.12 + 0.88 * Math.pow(u1, 1.4))) / 2;
+			const x1 = a.x + offsetX;
+			const y1 = a.y + offsetY;
+			const x2 = b.x + offsetX;
+			const y2 = b.y + offsetY;
 
-			const accent = parseColor(palette.flow);
-			const flowRgba = accent
-				? (alpha) => `rgba(${Math.round(accent.r)}, ${Math.round(accent.g)}, ${Math.round(accent.b)}, ${alpha})`
-				: (alpha) => `rgba(158, 203, 255, ${alpha})`;
-			const gradient = ctx.createLinearGradient(a.x + offsetX, a.y + offsetY, b.x + offsetX, b.y + offsetY);
-			gradient.addColorStop(0, flowRgba(a0.toFixed(3)));
-			gradient.addColorStop(1, flowRgba(a1.toFixed(3)));
-
-			// A wide, faint halo first: it is large enough to survive the 24px panel blur, so the
-			// moving light still glows through the glass.
-			ctx.strokeStyle = flowRgba((a0 * 0.16).toFixed(3));
-			ctx.lineWidth = 8;
+			// Three soft passes instead of a canvas shadow. shadowBlur is the most expensive thing in
+			// this loop by an order of magnitude; stacked translucent strokes read the same under glass.
+			ctx.globalAlpha = Math.min(1, alpha * 0.10);
+			ctx.lineWidth = 14;
 			ctx.beginPath();
-			ctx.moveTo(a.x + offsetX, a.y + offsetY);
-			ctx.lineTo(b.x + offsetX, b.y + offsetY);
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
 			ctx.stroke();
 
-			ctx.strokeStyle = gradient;
+			ctx.globalAlpha = Math.min(1, alpha * 0.22);
+			ctx.lineWidth = 5;
+			ctx.beginPath();
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
+			ctx.stroke();
+
+			ctx.globalAlpha = Math.min(1, alpha);
 			ctx.lineWidth = 1.8;
 			ctx.beginPath();
-			ctx.moveTo(a.x + offsetX, a.y + offsetY);
-			ctx.lineTo(b.x + offsetX, b.y + offsetY);
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
 			ctx.stroke();
 		}
 	}
@@ -571,12 +589,12 @@ export function mount(canvas) {
 			return;
 		}
 
+		const accent = parseColor(palette.flow) || { r: 158, g: 203, b: 255 };
 		ctx.save();
 		ctx.globalCompositeOperation = palette.blend;
 		ctx.lineCap = 'round';
 		ctx.lineJoin = 'round';
-		ctx.shadowBlur = 18;
-		ctx.shadowColor = palette.shadow;
+		ctx.strokeStyle = 'rgb(' + accent.r + ', ' + accent.g + ', ' + accent.b + ')';
 
 		for (const flow of network.flows) {
 			const head = (time * flow.speed + flow.offset) % flow.cycle;
@@ -590,12 +608,17 @@ export function mount(canvas) {
 			if (head > 0 && head < flow.path.total) {
 				const point = pointAtDistance(flow.path, head);
 				if (point) {
-					ctx.shadowBlur = 20;
+					ctx.globalAlpha = 0.18;
+					ctx.fillStyle = ctx.strokeStyle;
+					ctx.beginPath();
+					ctx.arc(point.x + offsetX, point.y + offsetY, 7, 0, Math.PI * 2);
+					ctx.fill();
+
+					ctx.globalAlpha = 1;
 					ctx.fillStyle = palette.train;
 					ctx.beginPath();
 					ctx.arc(point.x + offsetX, point.y + offsetY, 2.4, 0, Math.PI * 2);
 					ctx.fill();
-					ctx.shadowBlur = 18;
 				}
 			}
 		}
@@ -630,20 +653,49 @@ export function mount(canvas) {
 
 		rafId = requestAnimationFrame(loop);
 
-		const nextDpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+		const nextDpr = Math.min(dprCap, window.devicePixelRatio || 1);
 		if (nextDpr !== dpr) {
 			resize();
 		}
 
-		if (now - lastTime < FRAME_INTERVAL) {
+		if (now - lastTime < frameInterval) {
 			return;
 		}
 		lastTime = now;
 		renderFrame(now);
 	}
 
+	/**
+	 * The network and its static layer are built off the first paint: the page must be readable before
+	 * the backdrop exists. Idle first, with a hard fallback so a busy main thread cannot starve it.
+	 */
+	function scheduleBuild() {
+		if (built || destroyed || buildHandle) {
+			return;
+		}
+		const run = () => {
+			buildHandle = 0;
+			if (destroyed || built || !enabled) {
+				return;
+			}
+			resize();
+			if (built && enabled) {
+				start();
+			}
+		};
+		if (typeof requestIdleCallback === 'function') {
+			buildHandle = requestIdleCallback(run, { timeout: 500 });
+		} else {
+			buildHandle = setTimeout(run, 60);
+		}
+	}
+
 	function start() {
 		if (running || destroyed) {
+			return;
+		}
+		if (!built) {
+			scheduleBuild();
 			return;
 		}
 		if (reduceMotion) {
@@ -675,14 +727,21 @@ export function mount(canvas) {
 		}
 		const next = Boolean(active);
 		if (enabled === next) {
-			if (next && !running) {
+			if (next) {
+				if (built) {
+					resize();
+				}
+				scheduleBuild();
 				start();
 			}
 			return;
 		}
 		enabled = next;
 		if (next) {
-			resize();
+			if (built) {
+				resize();
+			}
+			scheduleBuild();
 			start();
 		} else {
 			stop();
@@ -733,6 +792,13 @@ export function mount(canvas) {
 		enabled = false;
 		stop();
 		clearTimeout(resizeTimer);
+		if (buildHandle) {
+			if (typeof cancelIdleCallback === 'function') {
+				cancelIdleCallback(buildHandle);
+			}
+			clearTimeout(buildHandle);
+			buildHandle = 0;
+		}
 		if (resizeObserver) {
 			resizeObserver.disconnect();
 			resizeObserver = null;
@@ -757,8 +823,6 @@ export function mount(canvas) {
 		resizeObserver = new ResizeObserver(scheduleResize);
 		resizeObserver.observe(canvas);
 	}
-
-	resize();
 
 	return { setActive, resize, destroy };
 }

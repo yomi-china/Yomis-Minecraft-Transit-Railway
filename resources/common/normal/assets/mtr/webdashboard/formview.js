@@ -1,7 +1,7 @@
-import { createColorPicker } from './colorpicker.js?v=65';
-import { createSelect } from './select.js?v=65';
-import { isFieldVisible } from './editor.js?v=65';
-import { t } from './i18n.js?v=65';
+import { createColorPicker } from './colorpicker.js?v=100';
+import { createSelect } from './select.js?v=100';
+import { isFieldVisible } from './editor.js?v=100';
+import { t } from './i18n.js?v=100';
 
 const FAILURE_STATUS_KEYS = {
 	editor_offline: 'editEditorOffline',
@@ -12,6 +12,7 @@ const FAILURE_STATUS_KEYS = {
 };
 
 let nextFieldId = 0;
+let nextErrorId = 0;
 
 /**
  * Renders a form's fields into a dedicated host and keeps its values in `form.values`.
@@ -34,6 +35,12 @@ export function mountFields(host, form, options) {
 		const built = buildField(field, form, collapsible);
 		entries.push({ field, wrapper: built.wrapper, collapsible, select: built.select || null });
 		host.appendChild(built.wrapper);
+	});
+
+	// Give every control a stable link to its error line, so a screen reader hears the rejection with the
+	// field rather than as stray text.
+	entries.forEach(entry => {
+		describeError(entry.wrapper);
 	});
 
 	form.fields.forEach(field => {
@@ -63,6 +70,7 @@ export function mountFields(host, form, options) {
 		if (hostElement) {
 			hostElement.appendChild(colorPicker.root);
 		}
+		describeError(wrapper);
 	});
 
 	function findWrapper(key) {
@@ -130,6 +138,10 @@ export function mountFields(host, form, options) {
 			error.textContent = '';
 		}
 		wrapper.removeAttribute('data-invalid');
+		const control = controlOf(wrapper);
+		if (control) {
+			control.removeAttribute('aria-invalid');
+		}
 	}
 
 	function showErrors(errors) {
@@ -144,6 +156,11 @@ export function mountFields(host, form, options) {
 				element.hidden = false;
 			}
 			wrapper.setAttribute('data-invalid', 'true');
+			describeError(wrapper);
+			const control = controlOf(wrapper);
+			if (control) {
+				control.setAttribute('aria-invalid', 'true');
+			}
 		});
 	}
 
@@ -250,6 +267,24 @@ export function mountFields(host, form, options) {
 		inner.appendChild(errorElement());
 		return { wrapper, select };
 	}
+}
+
+/** @returns the focusable control of a field wrapper, whichever kind it is. */
+function controlOf(wrapper) {
+	return wrapper.querySelector('.edit-field__input, .select__trigger, .switch__input, .color-picker__hex');
+}
+
+/** Links a field's control to its error line once, so the message is announced with the field. */
+function describeError(wrapper) {
+	const error = wrapper.querySelector('.edit-field__error');
+	const control = controlOf(wrapper);
+	if (!error || !control) {
+		return;
+	}
+	if (!error.id) {
+		error.id = 'edit-error-' + (++nextErrorId);
+	}
+	control.setAttribute('aria-describedby', error.id);
 }
 
 function renderSwitch(field, form, inputId) {

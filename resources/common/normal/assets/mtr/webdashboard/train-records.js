@@ -5,10 +5,12 @@
  * Positions are flat Float64Arrays ([x0, z0, x1, z1, ...]) to avoid allocating one object per car per frame.
  */
 
-const PREDICT_LIMIT_MS = 900;
+const PREDICT_LIMIT_MS = 1200;
+const MIN_PREDICT_MS = 120;
 const MIN_DURATION_MS = 80;
 const MAX_DURATION_MS = 15000;
 const CENTER_EPSILON = 1e-6;
+const VELOCITY_EPSILON = 1e-9;
 
 function number(value, fallback) {
 	const parsed = Number(value);
@@ -75,7 +77,8 @@ export function parseTrain(raw) {
 		centers,
 		toCenters: centers,
 		fromCenters: centers,
-		centerVelocity: null,
+		startVelocity: null,
+		endVelocity: null,
 		start: 0,
 		duration: 0,
 		receivedAt: 0
@@ -116,14 +119,32 @@ function applyOne(records, lookup, raw, now, duration) {
 
 	if (compatible) {
 		const changed = !sameCenters(before.toCenters, next.centers);
-		const elapsed = Math.max(1, now - (before.receivedAt || now - duration));
-		next.fromCenters = changed ? currentCenters(before, now) : new Float64Array(next.centers);
-		next.centerVelocity = changed ? estimateVelocity(before.toCenters, next.centers, elapsed, next.speed) : null;
+		if (!changed) {
+			next.fromCenters = new Float64Array(next.centers);
+			next.start = now;
+			next.duration = 0;
+			next.receivedAt = now;
+			records.set(next.id, next);
+			return false;
+		}
+
+		next.fromCenters = currentCenters(before, now);
+		let startVelocity = currentVelocity(before, now);
+		if (!hasVelocity(startVelocity)) {
+			// A train that was already moving but has no previous curve (first frame after spawn, after a
+			// 10 s full resync, or after a long idle) must not ease in from a standstill: start from the
+			// observed secant, otherwise it visibly lags behind the data for a whole frame.
+			startVelocity = before.speed > 0
+				? secantVelocity(next.fromCenters, next.centers, duration)
+				: zeroVelocity(next.centers.length);
+		}
+		next.startVelocity = clampVelocity(startVelocity, Math.max(before.speed, next.speed));
+		next.endVelocity = endVelocityFor(next.fromCenters, next.centers, next.startVelocity, duration, next.speed);
 		next.start = now;
-		next.duration = changed ? duration : 0;
+		next.duration = duration;
 		next.receivedAt = now;
 		records.set(next.id, next);
-		return changed;
+		return true;
 	}
 
 	next.fromCenters = new Float64Array(next.centers);
@@ -190,28 +211,171 @@ export function currentCenters(record, now) {
 	if (!record || !record.toCenters) {
 		return new Float64Array(0);
 	}
-	if (record.duration <= 0) {
+	if (record.duration <= 0 || !record.startVelocity || !record.endVelocity) {
 		return record.toCenters;
 	}
 	const elapsed = now - record.start;
-	if (elapsed >= record.duration) {
-		const extra = Math.min(elapsed - record.duration, PREDICT_LIMIT_MS);
-		const velocity = record.centerVelocity;
-		if (extra <= 0 || !velocity || velocity.length !== record.toCenters.length) {
-			return record.toCenters;
-		}
-		const out = new Float64Array(record.toCenters.length);
-		for (let i = 0; i < out.length; i += 2) {
-			out[i] = record.toCenters[i] + velocity[i] * extra;
-			out[i + 1] = record.toCenters[i + 1] + velocity[i + 1] * extra;
-		}
-		return out;
+	if (elapsed < record.duration) {
+		const t = Math.max(0, elapsed / record.duration);
+		return hermiteCenters(record.fromCenters, record.toCenters, record.startVelocity, record.endVelocity, record.duration, t);
 	}
-	const t = Math.max(0, elapsed / record.duration);
+	const extra = Math.min(elapsed - record.duration, predictLimit(record.duration));
 	const out = new Float64Array(record.toCenters.length);
+	const velocity = record.endVelocity;
 	for (let i = 0; i < out.length; i++) {
-		const from = record.fromCenters[i];
-		out[i] = from + (record.toCenters[i] - from) * t;
+		out[i] = record.toCenters[i] + velocity[i] * extra;
+	}
+	return out;
+}
+
+/**
+ * Velocity of the current interpolation segment at {@code now}, in blocks per millisecond. Returns
+ * null for a static record. At segment boundaries this is exactly the end velocity the next segment
+ * starts from, so {@link currentCenters} is C1 rather than the piecewise-linear path that used to
+ * make acceleration and cornering look stepped.
+ */
+export function currentVelocity(record, now) {
+	if (!record || record.duration <= 0 || !record.startVelocity || !record.endVelocity) {
+		return null;
+	}
+	const duration = record.duration;
+	const elapsed = now - record.start;
+	if (elapsed <= 0) {
+		return new Float64Array(record.startVelocity);
+	}
+	if (elapsed >= duration) {
+		return new Float64Array(record.endVelocity);
+	}
+	const t = elapsed / duration;
+	const t2 = t * t;
+	const dh00 = 6 * t2 - 6 * t;
+	const dh10 = 3 * t2 - 4 * t + 1;
+	const dh01 = -6 * t2 + 6 * t;
+	const dh11 = 3 * t2 - 2 * t;
+	const from = record.fromCenters;
+	const to = record.toCenters;
+	const v0 = record.startVelocity;
+	const v1 = record.endVelocity;
+	const out = new Float64Array(to.length);
+	for (let i = 0; i < out.length; i++) {
+		out[i] = (dh00 * from[i] + dh01 * to[i]) / duration + dh10 * v0[i] + dh11 * v1[i];
+	}
+	return out;
+}
+
+/**
+ * Camera/one-car heading. Uses the interpolation velocity when the train is moving, so a single car
+ * turns continuously instead of snapping to the last sampled {@code heading}.
+ */
+export function headingAt(record, now) {
+	const velocity = currentVelocity(record, now);
+	if (velocity && Math.hypot(velocity[0], velocity[1]) > VELOCITY_EPSILON) {
+		return Math.atan2(velocity[1], velocity[0]);
+	}
+	return record ? record.heading : 0;
+}
+
+function predictLimit(duration) {
+	return Math.min(PREDICT_LIMIT_MS, Math.max(MIN_PREDICT_MS, duration * 1.2));
+}
+
+function hermiteCenters(from, to, v0, v1, duration, t) {
+	const t2 = t * t;
+	const t3 = t2 * t;
+	const h00 = 2 * t3 - 3 * t2 + 1;
+	const h10 = t3 - 2 * t2 + t;
+	const h01 = -2 * t3 + 3 * t2;
+	const h11 = t3 - t2;
+	const out = new Float64Array(to.length);
+	for (let i = 0; i < out.length; i++) {
+		out[i] = h00 * from[i] + h10 * duration * v0[i] + h01 * to[i] + h11 * duration * v1[i];
+	}
+	return out;
+}
+
+function zeroVelocity(length) {
+	return new Float64Array(length);
+}
+
+function hasVelocity(velocity) {
+	if (!velocity) {
+		return false;
+	}
+	for (let i = 0; i < velocity.length; i++) {
+		if (Math.abs(velocity[i]) > VELOCITY_EPSILON) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function secantVelocity(from, to, duration) {
+	const out = new Float64Array(to.length);
+	const d = Math.max(1, duration);
+	for (let i = 0; i < out.length; i++) {
+		out[i] = (to[i] - from[i]) / d;
+	}
+	return out;
+}
+
+function maxSpeed(speed) {
+	return Math.max(0, Number(speed) || 0) * 20 / 1000 * 1.25;
+}
+
+function clampVelocity(velocity, speed) {
+	const max = maxSpeed(speed);
+	const out = new Float64Array(velocity.length);
+	for (let i = 0; i < velocity.length; i += 2) {
+		let x = velocity[i];
+		let z = velocity[i + 1];
+		const length = Math.hypot(x, z);
+		if (!(max > 0)) {
+			x = 0;
+			z = 0;
+		} else if (length > max) {
+			const scale = max / length;
+			x *= scale;
+			z *= scale;
+		}
+		out[i] = x;
+		out[i + 1] = z;
+	}
+	return out;
+}
+
+/**
+ * Picks the end velocity so each segment is a constant-acceleration curve from the current velocity:
+ * {@code v1 = 2 * secant - v0}. That keeps speed continuous across frames (no stair steps) and lets a
+ * corner be traversed as a curve instead of a sequence of straight chords. A genuine stop is detected
+ * by "displacement shorter than the current velocity would cover, and the curve would reverse", in
+ * which case the end velocity is zero so the train eases to rest instead of backing up.
+ */
+function endVelocityFor(from, to, v0, duration, speed) {
+	const out = new Float64Array(to.length);
+	const d = Math.max(1, duration);
+	const max = maxSpeed(speed);
+	for (let i = 0; i < out.length; i += 2) {
+		const dx = to[i] - from[i];
+		const dz = to[i + 1] - from[i + 1];
+		let x = 2 * (dx / d) - v0[i];
+		let z = 2 * (dz / d) - v0[i + 1];
+		const v0Length = Math.hypot(v0[i], v0[i + 1]);
+		const travel = Math.hypot(dx, dz);
+		if (v0Length > 0 && travel < v0Length * d * 0.6 && x * v0[i] + z * v0[i + 1] < 0) {
+			x = 0;
+			z = 0;
+		}
+		const length = Math.hypot(x, z);
+		if (!(max > 0)) {
+			x = 0;
+			z = 0;
+		} else if (length > max) {
+			const scale = max / length;
+			x *= scale;
+			z *= scale;
+		}
+		out[i] = x;
+		out[i + 1] = z;
 	}
 	return out;
 }

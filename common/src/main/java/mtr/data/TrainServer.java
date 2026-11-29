@@ -5,6 +5,7 @@ import mtr.TrigCache;
 import mtr.block.*;
 import mtr.mappings.Utilities;
 import mtr.path.PathData;
+import mtr.shunt.ShuntSession;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -33,19 +34,20 @@ public class TrainServer extends Train {
 	private Map<Player, Set<TrainServer>> trainsInPlayerRange = new HashMap<>();
 	private Map<Long, Map<BlockPos, TrainDelay>> trainDelays = new HashMap<>();
 	private long routeId;
-	private int updateRailProgressCounter;
 	private int manualCoolDown;
+
+	public ShuntSession shuntSession;
 
 	private final List<Siding.TimeSegment> timeSegments;
 
 	private static final int TRAIN_UPDATE_DISTANCE = 512;
-	private static final int TICKS_TO_SEND_RAIL_PROGRESS = 40;
 	private static final int DEBUG_PERIODIC_TICKS = 200;
 	private int debugPeriodicCounter;
 
 	private static final int MAX_HOLD_DELAY_MILLIS = 120000;
 
-	/** The signature every addon compiled against MTR calls; the braking rate defaults to the acceleration rate. */
+	private static final double STALE_RIDER_DISTANCE_SQR = 64D * 64D;
+
 	public TrainServer(long id, long sidingId, float railLength, String trainId, String baseTrainType, int trainCars, List<PathData> path, List<Double> distances, int repeatIndex1, int repeatIndex2, float accelerationConstant, List<Siding.TimeSegment> timeSegments, boolean isManual, int maxManualSpeed, int manualToAutomaticTime) {
 		this(id, sidingId, railLength, trainId, baseTrainType, trainCars, path, distances, repeatIndex1, repeatIndex2, accelerationConstant, accelerationConstant, timeSegments, isManual, maxManualSpeed, manualToAutomaticTime);
 	}
@@ -55,7 +57,6 @@ public class TrainServer extends Train {
 		this.timeSegments = timeSegments;
 	}
 
-	/** The signature every addon compiled against MTR calls; the braking rate defaults to the acceleration rate. */
 	public TrainServer(
 			long sidingId, float railLength, List<Siding.TimeSegment> timeSegments,
 			List<PathData> path, List<Double> distances, int repeatIndex1, int repeatIndex2,
@@ -161,6 +162,8 @@ public class TrainServer extends Train {
 
 	@Override
 	protected boolean handlePositions(Level world, Vec3[] positions, float ticksElapsed) {
+		removeStaleRiders(world, positions);
+
 		final AABB trainAABB = new AABB(positions[0], positions[positions.length - 1]).inflate(TRAIN_UPDATE_DISTANCE);
 		final boolean[] playerNearby = {false};
 		world.players().forEach(player -> {
@@ -212,6 +215,33 @@ public class TrainServer extends Train {
 		}
 
 		return playerNearby[0];
+	}
+
+	private void removeStaleRiders(Level world, Vec3[] positions) {
+		if (ridingEntities.isEmpty()) {
+			return;
+		}
+
+		final Set<UUID> staleRiders = new HashSet<>();
+		ridingEntities.forEach(uuid -> {
+			final Player player = world.getPlayerByUUID(uuid);
+
+			if (player == null) {
+				staleRiders.add(uuid);
+				return;
+			}
+
+			final Vec3 playerPosition = player.position();
+			for (final Vec3 carPosition : positions) {
+				if (carPosition != null && carPosition.distanceToSqr(playerPosition) <= STALE_RIDER_DISTANCE_SQR) {
+					return;
+				}
+			}
+
+			staleRiders.add(uuid);
+		});
+
+		ridingEntities.removeAll(staleRiders);
 	}
 
 	@Override
@@ -283,11 +313,10 @@ public class TrainServer extends Train {
 		return routeId;
 	}
 
-	/**
-	 * The next place the train will stop, for read-only dashboard displays. The id may belong to a
-	 * platform or to a siding (when the train is heading back to a depot); callers that need to tell
-	 * them apart should use {@link #isNextStopPlatform(DataCache)}.
-	 */
+	public void setRouteId(long routeId) {
+		this.routeId = routeId;
+	}
+
 	public long getNextStopId() {
 		if (path == null || nextStoppingIndex < 0 || nextStoppingIndex >= path.size()) {
 			return 0;
@@ -312,6 +341,11 @@ public class TrainServer extends Train {
 		final boolean oldDoorOpen = doorTarget;
 
 		simulateTrain(world, ticksElapsed, depot);
+
+		if (isShunting()) {
+			// Shunting trains keep a private path; route schedules and the manual timeout must not touch it.
+			return oldPassengerCount > ridingEntities.size() || oldStoppingIndex != nextStoppingIndex || oldIsCurrentlyManual != isCurrentlyManual || oldStopped && speed != 0 || oldDoorOpen != doorTarget;
+		}
 
 		final int nextDepartureTicks = isOnRoute ? 0 : depot.getNextDepartureMillis();
 		final long currentMillis = System.currentTimeMillis() - (long) (elapsedDwellTicks * Depot.MILLIS_PER_TICK) + (long) Math.max(0, nextDepartureTicks);
@@ -379,11 +413,6 @@ public class TrainServer extends Train {
 					secondRound = true;
 				}
 			}
-		}
-
-		updateRailProgressCounter++;
-		if (updateRailProgressCounter == TICKS_TO_SEND_RAIL_PROGRESS) {
-			updateRailProgressCounter = 0;
 		}
 
 		debugPeriodicCounter++;

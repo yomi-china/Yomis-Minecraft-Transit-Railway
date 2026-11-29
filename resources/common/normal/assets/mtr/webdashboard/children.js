@@ -4,9 +4,9 @@ import {
 	contextFor,
 	createForm,
 	summarizeSavedRail
-} from './editor.js?v=65';
-import { describeFailure, mountFields } from './formview.js?v=65';
-import { t } from './i18n.js?v=65';
+} from './editor.js?v=100';
+import { describeFailure, mountFields } from './formview.js?v=100';
+import { t } from './i18n.js?v=100';
 
 /**
  * Mounts the child rows of a parent card (platforms under a station, sidings under a depot).
@@ -62,6 +62,9 @@ export function mount(host, options) {
 		if (!row || row.root.dataset.open !== 'true') {
 			return;
 		}
+		if (openRow === row) {
+			openRow = null;
+		}
 		stopReveal();
 		row.root.dataset.open = 'false';
 		row.head.setAttribute('aria-expanded', 'false');
@@ -71,6 +74,33 @@ export function mount(host, options) {
 			settings.onFocus(null);
 		}
 		announceLayout();
+	}
+
+	/**
+	 * A row with unsaved edits never gives way silently: collapsing it or opening a sibling asks first, with
+	 * the same inline discard bar the card uses for its own close paths.
+	 */
+	function guardRowChange(action, dirtyRow) {
+		if (!dirtyRow || !dirtyRow.isDirty()) {
+			action();
+			return;
+		}
+		if (settings.onGuard) {
+			settings.onGuard(action, { save: () => dirtyRow.save() });
+			return;
+		}
+		action();
+	}
+
+	function requestRowOpen(row) {
+		if (openRow === row) {
+			return;
+		}
+		guardRowChange(() => openNewRow(row), openRow);
+	}
+
+	function requestRowClose(row) {
+		guardRowChange(() => closeRow(row), row);
 	}
 
 	function openNewRow(row) {
@@ -83,6 +113,10 @@ export function mount(host, options) {
 		row.body.inert = false;
 		if (settings.onFocus) {
 			settings.onFocus(row.object.id);
+		}
+		const firstField = row.body.querySelector('.edit-field__input');
+		if (firstField && typeof firstField.focus === 'function') {
+			firstField.focus({ preventScroll: true });
 		}
 		reveal();
 		announceLayout();
@@ -207,6 +241,8 @@ export function mount(host, options) {
 		const status = document.createElement('p');
 		status.className = 'child__status';
 		status.hidden = true;
+		status.setAttribute('role', 'status');
+		status.setAttribute('aria-live', 'polite');
 		const actions = document.createElement('div');
 		actions.className = 'child__actions';
 
@@ -214,7 +250,7 @@ export function mount(host, options) {
 		cancel.type = 'button';
 		cancel.className = 'button button--text button--small';
 		cancel.textContent = t('editCancel');
-		cancel.addEventListener('click', () => closeRow(row));
+		cancel.addEventListener('click', () => requestRowClose(row));
 
 		const save = document.createElement('button');
 		save.type = 'button';
@@ -228,9 +264,9 @@ export function mount(host, options) {
 
 		rowHead.addEventListener('click', () => {
 			if (root.dataset.open === 'true') {
-				closeRow(row);
+				requestRowClose(row);
 			} else {
-				openNewRow(row);
+				requestRowOpen(row);
 			}
 		});
 
@@ -253,6 +289,12 @@ export function mount(host, options) {
 					view = null;
 				}
 				form = null;
+			},
+			isDirty() {
+				return Boolean(form && view && !saving && Object.keys(buildPayload(form).fields).length > 0);
+			},
+			save() {
+				return submit();
 			}
 		};
 
@@ -298,7 +340,7 @@ export function mount(host, options) {
 
 		async function submit() {
 			if (!form || !view || saving) {
-				return;
+				return false;
 			}
 
 			const { fields: payload, errors } = buildPayload(form);
@@ -307,10 +349,10 @@ export function mount(host, options) {
 				view.showErrors(errors);
 				setStatus(t('editFixFields'), 'error');
 				announceLayout();
-				return;
+				return false;
 			}
 			if (Object.keys(payload).length === 0) {
-				return;
+				return false;
 			}
 
 			saving = true;
@@ -328,6 +370,7 @@ export function mount(host, options) {
 				rowTitle.textContent = object.name || t('untitled');
 				summary.textContent = summarizeSavedRail(childKind, object, context);
 				setStatus(t('editSaved'), 'success');
+				return true;
 			} catch (error) {
 				const failure = describeFailure(error);
 				if (failure.field) {
@@ -337,6 +380,7 @@ export function mount(host, options) {
 				if (failure.log) {
 					console.error('[MTR-WebDashboard] could not save ' + childKind + ' ' + object.id, error);
 				}
+				return false;
 			} finally {
 				saving = false;
 				cancel.disabled = false;
@@ -350,6 +394,12 @@ export function mount(host, options) {
 	}
 
 	return {
+		isDirty() {
+			return Boolean(openRow && openRow.isDirty());
+		},
+		saveOpen() {
+			return openRow ? openRow.save() : Promise.resolve(true);
+		},
 		destroy() {
 			rows.forEach(row => row.destroy());
 			host.textContent = '';

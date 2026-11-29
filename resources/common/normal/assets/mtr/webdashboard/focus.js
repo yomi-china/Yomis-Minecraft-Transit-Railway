@@ -46,10 +46,12 @@ export function routeBounds(route, index) {
  * @param {object} object      the payload for that object, or null when it is gone.
  * @param {object} index       lists.js buildIndex, for resolving platform positions.
  * @param {object} view        the current view, for turning a world point into a screen point.
+ * @param {{left: number, right: number, top: number, bottom: number}} [insets] space covered by the
+ *        sidebar and the edit card, so the selection is framed where the user can actually see it.
  * @returns {{animate: boolean, targetView: object|null, anchorScreen: {x: number, y: number},
  *           hasArea: boolean, isEmpty: boolean}}
  */
-export function planFocus(kind, object, index, view) {
+export function planFocus(kind, object, index, view, insets) {
 	const fallback = { animate: false, targetView: null, anchorScreen: centreOf(view), hasArea: false, isEmpty: false };
 	if (!object || !view) {
 		return fallback;
@@ -60,11 +62,14 @@ export function planFocus(kind, object, index, view) {
 		if (!bounds) {
 			return { ...fallback, isEmpty: true };
 		}
-		const targetView = fitBounds(view, bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, 48);
+		const targetView = fitBounds(view, bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, insets || 48);
+		const anchor = insets
+			? worldToScreen(targetView, bounds.maxX, (bounds.minZ + bounds.maxZ) / 2)
+			: worldToScreen(targetView, (bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2);
 		return {
 			animate: !sameView(view, targetView),
 			targetView,
-			anchorScreen: worldToScreen(targetView, (bounds.minX + bounds.maxX) / 2, (bounds.minZ + bounds.maxZ) / 2),
+			anchorScreen: anchor,
 			hasArea: true,
 			isEmpty: false
 		};
@@ -82,11 +87,16 @@ export function planFocus(kind, object, index, view) {
 			return fallback;
 		}
 
-		const targetView = fitBounds(view, minX, minZ, maxX, maxZ, 64);
+		const targetView = fitBounds(view, minX, minZ, maxX, maxZ, insets || 64);
+		// With the card on the right, point at the area's right edge: the card then sits beside the
+		// selection instead of on top of its label.
+		const anchor = insets
+			? worldToScreen(targetView, maxX, (minZ + maxZ) / 2)
+			: worldToScreen(targetView, (minX + maxX) / 2, (minZ + maxZ) / 2);
 		return {
 			animate: !sameView(view, targetView),
 			targetView,
-			anchorScreen: worldToScreen(targetView, (minX + maxX) / 2, (minZ + maxZ) / 2),
+			anchorScreen: anchor,
 			hasArea: true,
 			isEmpty: false
 		};

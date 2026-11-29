@@ -169,6 +169,13 @@ public class TrainClient extends Train implements IGui {
 
 			final TrainProperties trainProperties = TrainClientRegistry.getTrainProperties(trainId);
 			vehicleRidingClient.movePlayer(uuid -> {
+				if (uuid.equals(clientPlayer.getUUID()) && !isRiderOwner(clientPlayer)) {
+					// Another train still lists this player and owns them. Both trains would otherwise write the
+					// player's position every frame; the loser appears frozen next to the winner while its own
+					// driving continues, which is the reported "train stuck in place" picture.
+					return;
+				}
+
 				final CalculateCarCallback calculateCarCallback = (x, y, z, yaw, pitch, realSpacingRender, doorLeftOpenRender, doorRightOpenRender) -> vehicleRidingClient.setOffsets(uuid, x, y, z, yaw, pitch, transportMode.maxLength == 1 ? spacing : realSpacingRender, width, doorLeftOpenRender, doorRightOpenRender, transportMode.hasPitchAscending, transportMode.hasPitchDescending, trainProperties.riderOffset, trainProperties.riderOffsetDismounting, speed > 0, doorValue == 0, () -> {
 					final boolean isShifting = clientPlayer.isShiftKeyDown();
 					if (Config.shiftToToggleSitting() && !MTRClient.isVivecraft()) {
@@ -423,21 +430,6 @@ public class TrainClient extends Train implements IGui {
 		return -1;
 	}
 
-	/**
-	 * The speed this train would be travelling at right now if the autopilot were driving it, in blocks per tick.
-	 * <p>
-	 * This is deliberately not the track speed limit. It is the speed profile the automatic driving logic would
-	 * produce at the current position on the current route, using this train's acceleration and braking rates:
-	 * <ul>
-	 *     <li>the speed limit of the rail the train is on (same lookup as the autopilot),</li>
-	 *     <li>the acceleration curve from the stop the train last departed, {@code v = sqrt(2 * a * s)},</li>
-	 *     <li>the braking curve towards the next stop, {@code v = sqrt(2 * b * s)},</li>
-	 *     <li>the braking envelope for slower limits ahead when predictive braking is enabled,</li>
-	 *     <li>the delayed acceleration limit when the train has not cleared slower rails yet.</li>
-	 * </ul>
-	 *
-	 * @return the recommended speed in blocks per tick
-	 */
 	public float getRecommendedSpeed() {
 		if (!isOnRoute || path.isEmpty() || distances.isEmpty()) {
 			return 0;
@@ -564,14 +556,15 @@ public class TrainClient extends Train implements IGui {
 		isCurrentlyManual = train.isCurrentlyManual;
 		enablePredictiveBraking = train.enablePredictiveBraking;
 		enableDelayedAcceleration = train.enableDelayedAcceleration;
-		// The client re-simulates the train locally between server updates, so it has to know the same vehicle
-		// speed limit the server uses; otherwise its dead reckoning reaches a different top speed and the train
-		// visibly stutters every time a position update arrives.
 		maxVehicleSpeed = train.maxVehicleSpeed;
 		manualNotch = train.manualNotch;
 		useLegacyManualNotch = train.useLegacyManualNotch;
 		isManualBrakingToReversal = train.isManualBrakingToReversal;
 		reversalTargetIndex = train.reversalTargetIndex;
+		shuntState = train.shuntState;
+		shuntOwnerMost = train.shuntOwnerMost;
+		shuntOwnerLeast = train.shuntOwnerLeast;
+		shuntSpeedLimit = train.shuntSpeedLimit;
 	}
 
 	public final float speedChange() {
@@ -637,6 +630,34 @@ public class TrainClient extends Train implements IGui {
 
 	private static String fmt(double value, int decimals) {
 		return String.format(java.util.Locale.US, "%." + decimals + "f", value);
+	}
+
+	/**
+	 * Whether this train is the one allowed to move the local player. While two trains both list the same player as
+	 * a rider, each one snaps the player to its own seat every frame: the camera ends up in whichever train ran
+	 * last, and the train actually being driven is left drawing itself where it really is, which reads as "the
+	 * train is stuck next to the other one". A train being shunted always keeps its driver because that is the one
+	 * being operated; otherwise the lowest id wins, which is how the server resolves the same conflict.
+	 */
+	private boolean isRiderOwner(LocalPlayer clientPlayer) {
+		boolean anotherShunting = false;
+		long lowestId = id;
+
+		for (final TrainClient other : ClientData.TRAINS) {
+			if (other == this || !other.isPlayerRiding(clientPlayer)) {
+				continue;
+			}
+
+			if (other.isShunting() != isShunting()) {
+				if (other.isShunting()) {
+					anotherShunting = true;
+				}
+			} else {
+				lowestId = Math.min(lowestId, other.id);
+			}
+		}
+
+		return !anotherShunting && lowestId == id;
 	}
 
 	private int getPreviousStoppingIndex(int headIndex) {

@@ -1,22 +1,23 @@
-import { t, f, applyTranslations } from './i18n.js?v=65';
-import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=65';
-import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld } from './api.js?v=65';
-import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=65';
-import * as views from './views.js?v=65';
-import * as map from './map.js?v=65';
-import * as tracks from './tracks.js?v=65';
-import * as trains from './trains.js?v=65';
-import * as trainToast from './train-toast.js?v=65';
-import * as popover from './popover.js?v=65';
-import { CHILD_KINDS, contextFor } from './editor.js?v=65';
-import { hasOriginCorner } from './areafit.js?v=65';
-import * as welcome from './welcome.js?v=65';
-import { initSettings } from './settings.js?v=65';
-import { initStatistics } from './stats.js?v=65';
-import * as overlayToast from './overlay-toast.js?v=65';
-import { getTrainSettings, setTrainSetting } from './train-settings.js?v=65';
-import './theme.js?v=65';
-import './fx.js?v=65';
+import { t, f, applyTranslations } from './i18n.js?v=100';
+import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=100';
+import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld } from './api.js?v=100';
+import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=100';
+import * as views from './views.js?v=100';
+import * as map from './map.js?v=100';
+import * as tracks from './tracks.js?v=100';
+import * as trains from './trains.js?v=100';
+import * as trainToast from './train-toast.js?v=100';
+import * as popover from './popover.js?v=100';
+import { CHILD_KINDS, contextFor } from './editor.js?v=100';
+import { hasOriginCorner } from './areafit.js?v=100';
+import * as welcome from './welcome.js?v=100';
+import { initSettings } from './settings.js?v=100';
+import { initStatistics } from './stats.js?v=100';
+import * as overlayToast from './overlay-toast.js?v=100';
+import { getTrainSettings, setTrainSetting } from './train-settings.js?v=100';
+import { createSearchBox } from './searchbox.js?v=100';
+import './theme.js?v=100';
+import './fx.js?v=100';
 
 const EDITABLE_KINDS = new Set(['station', 'route', 'depot']);
 
@@ -34,7 +35,10 @@ const elements = {
 	port: document.getElementById('meta-port'),
 	lanWarning: document.getElementById('lan-warning'),
 	signOut: document.getElementById('sign-out'),
-	trainStatus: document.getElementById('map-trains-status')
+	trainStatus: document.getElementById('map-trains-status'),
+	saveToast: document.getElementById('save-toast'),
+	saveToastText: document.getElementById('save-toast-text'),
+	saveToastUndo: document.getElementById('save-toast-undo')
 };
 
 const state = {
@@ -42,13 +46,18 @@ const state = {
 	mode: MODE_ALL,
 	search: '',
 	editing: null,
+	// The open card's target is also the sidebar selection, and views reads the selection as
+	// `selectedId`; deriving it here keeps both in step instead of leaving one of them stale.
+	get selectedId() {
+		return this.editing ? this.editing.id : null;
+	},
 	world: null,
 	index: buildIndex(null),
 	meta: null
 };
 
 function selectedId() {
-	return state.editing ? state.editing.id : null;
+	return state.selectedId;
 }
 
 function selectedKind() {
@@ -58,6 +67,7 @@ function selectedKind() {
 let canEdit = false;
 let authenticated = false;
 let editingArea = false;
+let initialLoadPending = true;
 let childFocusId = null;
 let trainAnchor = null;
 let mapCanvas = null;
@@ -153,7 +163,7 @@ function render() {
 		let listState = 'ready';
 		let emptyKey = null;
 		if (!state.world) {
-			listState = 'unavailable';
+			listState = initialLoadPending ? 'loading' : 'unavailable';
 		} else if (totalRows === 0 && state.search) {
 			listState = 'noresults';
 		} else if (totalRows === 0) {
@@ -252,6 +262,7 @@ async function loadData() {
 			return;
 		}
 		if (error instanceof DataFailure && error.kind === DataErrorKind.NO_SERVER) {
+			initialLoadPending = false;
 			state.world = null;
 			state.index = buildIndex(null);
 			render();
@@ -260,6 +271,7 @@ async function loadData() {
 		console.warn('[MTR-WebDashboard] could not read the railway data:', error);
 		views.renderSidebar(state, { rows: [], totalRows: 0, listState: 'failed' });
 	} finally {
+		initialLoadPending = false;
 		views.setBusy(false);
 	}
 }
@@ -273,7 +285,7 @@ function keepSelectionIfStillPresent() {
 	}
 	console.info('[MTR-WebDashboard] the edited object no longer exists:', state.editing);
 	state.editing = null;
-	popover.close();
+	popover.close({ force: true });
 }
 
 function renderReadOnly() {
@@ -519,9 +531,30 @@ function wireMapControls() {
 	}
 
 	document.addEventListener('keydown', event => {
-		if (event.key === 'Escape' && map.isAreaEditing()) {
-			stopAreaEditing();
+		if (event.key !== 'Escape') {
+			return;
 		}
+		if (popover.isConfirming()) {
+			event.preventDefault();
+			popover.cancelConfirm();
+			return;
+		}
+		if (map.isAreaEditing()) {
+			stopAreaEditing();
+			return;
+		}
+		if (popover.isOpen()) {
+			event.preventDefault();
+			popover.close();
+		}
+	});
+
+	window.addEventListener('beforeunload', event => {
+		if (!popover.isDirty()) {
+			return;
+		}
+		event.preventDefault();
+		event.returnValue = '';
 	});
 }
 
@@ -531,14 +564,16 @@ function startAreaEditing() {
 		return;
 	}
 
-	popover.close();
-
-	map.beginAreaEdit(state.tab === 'depots' ? 'depot' : 'station', area);
-	editingArea = true;
-	views.setMapEditing(true);
-	views.setMapDraftSize(null);
-	state.draftArea = null;
-	render();
+	popover.close({
+		then: () => {
+			map.beginAreaEdit(state.tab === 'depots' ? 'depot' : 'station', area);
+			editingArea = true;
+			views.setMapEditing(true);
+			views.setMapDraftSize(null);
+			state.draftArea = null;
+			render();
+		}
+	});
 }
 
 function stopAreaEditing(options) {
@@ -581,7 +616,7 @@ async function saveAreaDraft() {
 	} catch (error) {
 		views.setMapSaveEnabled(true);
 		console.warn('[MTR-WebDashboard] could not save the selection:', error);
-		window.alert(t('editSaveFailed'));
+		showErrorToast(t('editSaveFailed'));
 	}
 }
 
@@ -592,18 +627,26 @@ function bindSidebar() {
 				return;
 			}
 			cancelAreaEditingIfNeeded();
-			clearSelection();
-			state.tab = tab;
-			render();
+			popover.close({
+				then: () => {
+					clearSelectionState();
+					state.tab = tab;
+					render();
+				}
+			});
 		},
 		onMode: mode => {
 			if (state.mode === mode) {
 				return;
 			}
 			cancelAreaEditingIfNeeded();
-			clearSelection();
-			state.mode = mode;
-			render();
+			popover.close({
+				then: () => {
+					clearSelectionState();
+					state.mode = mode;
+					render();
+				}
+			});
 		},
 		onSearch: search => {
 			state.search = search;
@@ -646,24 +689,25 @@ function selectFromList(id) {
 	}
 
 	cancelAreaEditingIfNeeded();
-	if (!popover.close()) {
-		return;
-	}
-	trainToast.hide();
-	if (trains.isTracking()) {
-		trains.stopTracking();
-	}
-	trains.clearSelection();
+	popover.close({
+		then: () => {
+			trainToast.hide();
+			if (trains.isTracking()) {
+				trains.stopTracking();
+			}
+			trains.clearSelection();
 
-	const kind = kindForId(id);
-	if (!kind) {
-		return;
-	}
-	state.editing = { kind, id };
-	render();
-	if (canEdit && EDITABLE_KINDS.has(kind)) {
-		openEditor(kind, id);
-	}
+			const kind = kindForId(id);
+			if (!kind) {
+				return;
+			}
+			state.editing = { kind, id };
+			render();
+			if (canEdit && EDITABLE_KINDS.has(kind)) {
+				openEditor(kind, id);
+			}
+		}
+	});
 }
 
 function selectOnMap(id, detail) {
@@ -674,6 +718,11 @@ function selectOnMap(id, detail) {
 		return;
 	}
 	if (id) {
+		// An area click is the same action as clicking its row: select it and open the card.
+		if (detail && (detail.kind === 'station' || detail.kind === 'depot')) {
+			selectFromList(id);
+			return;
+		}
 		trainToast.hide();
 		if (trains.isTracking()) {
 			trains.stopTracking();
@@ -687,16 +736,23 @@ function selectOnMap(id, detail) {
 }
 
 function clearSelection() {
-	if (!popover.close()) {
-		return false;
-	}
+	popover.close({
+		then: () => {
+			clearSelectionState();
+			render();
+		}
+	});
+	return true;
+}
+
+/** Clears the selected object without touching the card; the close path owns the confirmation. */
+function clearSelectionState() {
 	state.editing = null;
 	trainToast.hide();
 	if (trains.isTracking()) {
 		trains.stopTracking();
 	}
 	trains.clearSelection();
-	return true;
 }
 
 function kindForId(id) {
@@ -748,10 +804,19 @@ function openEditor(kind, id) {
 		onRedrawArea: () => {
 			startAreaEditing();
 		},
-		onSave: () => {
+		onSave: saved => {
 			childFocusId = null;
 			map.setChildFocusId(null);
-			loadData();
+			const object = resolveSelected();
+			const name = saved && saved.fields && typeof saved.fields.name === 'string'
+				? saved.fields.name
+				: object ? object.name : '';
+			showSavedToast({ ...saved, name });
+			loadData().then(() => {
+				if (state.editing) {
+					views.revealRow(state.editing.id);
+				}
+			});
 		},
 		onClose: () => {
 			childFocusId = null;
@@ -805,8 +870,7 @@ function returnHome() {
 		return;
 	}
 	cancelAreaEditingIfNeeded();
-	popover.close();
-	setView('home');
+	popover.close({ then: () => setView('home') });
 }
 
 function enterDashboard() {
@@ -846,8 +910,93 @@ async function bindSignOut() {
 	});
 }
 
+function bindSearchBox() {
+	createSearchBox({
+		wrap: document.getElementById('search-wrap'),
+		root: document.getElementById('search-box'),
+		trigger: document.getElementById('search-trigger'),
+		field: document.getElementById('search-field'),
+		input: document.getElementById('search'),
+		modifier: document.querySelector('#search-box [data-modifier]'),
+		key: document.querySelector('#search-box [data-key]')
+	});
+}
+
+let saveToastTimer = 0;
+let saveToastUndo = null;
+
+function hideSavedToast() {
+	if (!elements.saveToast) {
+		return;
+	}
+	elements.saveToast.hidden = true;
+	saveToastUndo = null;
+	window.clearTimeout(saveToastTimer);
+}
+
+function showSavedToast(info) {
+	if (!elements.saveToast || !elements.saveToastText || !elements.saveToastUndo) {
+		return;
+	}
+	elements.saveToast.dataset.state = 'success';
+	elements.saveToastText.textContent = f('savedToast', info && info.name ? info.name : t('untitled'));
+	saveToastUndo = info && info.undo && Object.keys(info.undo).length
+		? { kind: info.kind, id: info.id, fields: info.undo }
+		: null;
+	elements.saveToastUndo.hidden = !saveToastUndo;
+	elements.saveToast.hidden = false;
+	window.clearTimeout(saveToastTimer);
+	saveToastTimer = window.setTimeout(hideSavedToast, 5000);
+}
+
+/** Same surface as the save toast, without an undo action: used when a save cannot complete. */
+function showErrorToast(message) {
+	if (!elements.saveToast || !elements.saveToastText || !elements.saveToastUndo) {
+		return;
+	}
+	elements.saveToast.dataset.state = 'error';
+	elements.saveToastText.textContent = message;
+	saveToastUndo = null;
+	elements.saveToastUndo.hidden = true;
+	elements.saveToast.hidden = false;
+	window.clearTimeout(saveToastTimer);
+	saveToastTimer = window.setTimeout(hideSavedToast, 6000);
+}
+
+/** Icon-only topbar buttons explain themselves on hover and on keyboard focus. */
+function wireIconTooltips() {
+	document.querySelectorAll('.topbar__actions .icon-button').forEach(button => {
+		const label = button.getAttribute('aria-label');
+		if (!label || button.dataset.tip) {
+			return;
+		}
+		button.dataset.tip = label;
+		button.removeAttribute('title');
+	});
+}
+
+function bindSaveToast() {
+	if (!elements.saveToastUndo) {
+		return;
+	}
+	elements.saveToastUndo.addEventListener('click', async () => {
+		const pending = saveToastUndo;
+		hideSavedToast();
+		if (!pending) {
+			return;
+		}
+		try {
+			await patch(pending.kind, pending.id, pending.fields);
+			await loadData();
+		} catch (error) {
+			console.warn('[MTR-WebDashboard] could not undo the last edit:', error);
+		}
+	});
+}
+
 async function main() {
 	applyTranslations(document);
+	wireIconTooltips();
 	welcome.init();
 	initSettings();
 	initStatistics({
@@ -856,6 +1005,8 @@ async function main() {
 	overlayToast.initOverlayToast();
 	setStatus('loading', 'statusLoading');
 	bindSidebar();
+	bindSearchBox();
+	bindSaveToast();
 	bindViewSwitch();
 	await bindSignOut();
 

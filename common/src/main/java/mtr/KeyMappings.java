@@ -10,6 +10,9 @@ public interface KeyMappings {
 	KeyMapping TRAIN_ACCELERATE = new KeyMapping("key.mtr.train_accelerate", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, "category.mtr.keybinding");
 	KeyMapping TRAIN_BRAKE = new KeyMapping("key.mtr.train_brake", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, "category.mtr.keybinding");
 	KeyMapping TRAIN_TOGGLE_DOORS = new KeyMapping("key.mtr.train_toggle_doors", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT, "category.mtr.keybinding");
+	KeyMapping SHUNT_TOGGLE = new KeyMapping("key.mtr.shunt_toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.mtr.keybinding");
+	KeyMapping SHUNT_REVERSE = new KeyMapping("key.mtr.shunt_reverse", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.mtr.keybinding");
+	KeyMapping SHUNT_CONFIRM = new KeyMapping("key.mtr.shunt_confirm", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.mtr.keybinding");
 	KeyMapping DEBUG_1_NEGATIVE = new KeyMapping("key.mtr.debug_1_negative", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_KP_4, "category.mtr.keybinding");
 	KeyMapping DEBUG_2_NEGATIVE = new KeyMapping("key.mtr.debug_2_negative", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_KP_5, "category.mtr.keybinding");
 	KeyMapping DEBUG_3_NEGATIVE = new KeyMapping("key.mtr.debug_3_negative", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_KP_6, "category.mtr.keybinding");

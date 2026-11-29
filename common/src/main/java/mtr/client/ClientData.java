@@ -46,10 +46,6 @@ public final class ClientData {
 	public static String EXIT_PARENTS_SEARCH = "";
 	public static String EXIT_DESTINATIONS_SEARCH = "";
 
-	/**
-	 * Cached copy of the server's global redstone door control switch, sent when the dashboard is
-	 * opened. Defaults to enabled so the option reads correctly before the first sync.
-	 */
 	public static boolean REDSTONE_DOOR_CONTROL = true;
 
 	private static boolean pressingAccelerate = false;
@@ -117,6 +113,8 @@ public final class ClientData {
 				shiftHoldingTicks = 0;
 			}
 		}
+
+		ShuntClient.tick();
 	}
 
 	public static void writeRails(Minecraft client, FriendlyByteBuf packet) {

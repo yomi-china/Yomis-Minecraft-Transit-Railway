@@ -10,6 +10,7 @@ import mtr.block.BlockTrainSensorBase;
 import mtr.client.ClientData;
 import mtr.client.IDrawing;
 import mtr.client.NetworkAudioPlayer;
+import mtr.client.ShuntClient;
 import mtr.data.Depot;
 import mtr.data.EnumHelper;
 import mtr.data.LiftClient;
@@ -438,6 +439,55 @@ public class PacketTrainDataGuiClient extends PacketTrainDataBase {
 			packet.writeBoolean(pressingDoors);
 			RegistryClient.sendToServer(PACKET_DRIVE_TRAIN, packet);
 		}
+	}
+
+	public static void sendShuntActionC2S(long trainId, int action) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeByte(action);
+		RegistryClient.sendToServer(PACKET_SHUNT_ACTION, packet);
+	}
+
+	public static void sendShuntSelectC2S(long trainId, int requestId, int option) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeInt(requestId);
+		packet.writeByte(option);
+		RegistryClient.sendToServer(PACKET_SHUNT_SELECT, packet);
+	}
+
+	public static void receiveShuntJunctionS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
+		final long trainId = packet.readLong();
+		final int requestId = packet.readInt();
+		final long junctionPos = packet.readLong();
+		final int optionCount = packet.readInt();
+		final float[] angles = new float[optionCount];
+		final int[] speedLimits = new int[optionCount];
+		final float[] lengths = new float[optionCount];
+		for (int i = 0; i < optionCount; i++) {
+			angles[i] = packet.readFloat();
+			speedLimits[i] = packet.readInt();
+			lengths[i] = packet.readFloat();
+		}
+		final float distance = packet.readFloat();
+		final int defaultIndex = packet.readInt();
+		minecraftClient.execute(() -> ShuntClient.onJunction(trainId, requestId, junctionPos, angles, speedLimits, lengths, distance, defaultIndex));
+	}
+
+	public static void receiveShuntClearS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
+		final long trainId = packet.readLong();
+		final int requestId = packet.readInt();
+		final int reason = packet.readUnsignedByte();
+		final int chosenIndex = packet.readByte();
+		minecraftClient.execute(() -> ShuntClient.onClear(trainId, requestId, reason, chosenIndex));
+	}
+
+	public static void receiveShuntStatusS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
+		final long trainId = packet.readLong();
+		final int state = packet.readUnsignedByte();
+		final int reason = packet.readUnsignedByte();
+		final int arg = packet.readInt();
+		minecraftClient.execute(() -> ShuntClient.onStatus(trainId, state, reason, arg));
 	}
 
 	public static void sendPressLiftButtonC2S(long id, int floor) {

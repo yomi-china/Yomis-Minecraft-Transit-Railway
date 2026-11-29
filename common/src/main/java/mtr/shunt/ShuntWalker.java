@@ -1,0 +1,139 @@
+package mtr.shunt;
+
+import mtr.data.Rail;
+import mtr.data.RailAngle;
+import mtr.data.RailType;
+import mtr.data.TransportMode;
+import mtr.path.PathData;
+import net.minecraft.core.BlockPos;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+public class ShuntWalker {
+
+	private static final float MAX_TURN_DEGREES = 90;
+
+	public enum WalkResult {
+		RUNNING,
+		DEAD_END,
+		LIMIT
+	}
+
+	public interface WalkSink {
+		void onJunction(ShuntJunction junction);
+
+		void onDeadEnd(double distance);
+	}
+
+	public static List<ShuntOption> enumerate(Map<BlockPos, Map<BlockPos, Rail>> rails, BlockPos node, PathData incoming, TransportMode transportMode) {
+		final Map<BlockPos, Rail> connections = rails.get(node);
+		if (connections == null || connections.isEmpty() || incoming == null || incoming.rail == null) {
+			return Collections.emptyList();
+		}
+
+		final RailAngle forward = incoming.rail.facingEnd.getOpposite();
+		final BlockPos previousNode = incoming.startingPos;
+		final List<ShuntOption> options = new ArrayList<>();
+
+		for (final Map.Entry<BlockPos, Rail> entry : connections.entrySet()) {
+			final Rail rail = entry.getValue();
+			final BlockPos endNode = entry.getKey();
+
+			if (rail == null || rail.railType == RailType.NONE || rail.transportMode != transportMode) {
+				continue;
+			}
+			if (endNode.equals(previousNode)) {
+				continue;
+			}
+
+			final float relativeAngle = (float) normalizeDegrees(rail.facingStart.angleDegrees - forward.angleDegrees);
+			if (Math.abs(relativeAngle) > MAX_TURN_DEGREES) {
+				// A rail that leaves the node heading back is the reverse of a track behind the train, never a branch.
+				continue;
+			}
+			options.add(new ShuntOption(endNode, rail, relativeAngle, rail.railType.speedLimit, (float) rail.getLength()));
+		}
+
+		options.sort((option1, option2) -> Float.compare(option1.relativeAngleDeg, option2.relativeAngleDeg));
+		return options;
+	}
+
+	public static int defaultIndex(List<ShuntOption> options) {
+		int best = 0;
+		for (int i = 1; i < options.size(); i++) {
+			final ShuntOption current = options.get(i);
+			final ShuntOption bestOption = options.get(best);
+			final float currentAngle = Math.abs(current.relativeAngleDeg);
+			final float bestAngle = Math.abs(bestOption.relativeAngleDeg);
+			if (currentAngle < bestAngle - ShuntConstants.EPSILON
+					|| Math.abs(currentAngle - bestAngle) <= ShuntConstants.EPSILON && current.speedLimit > bestOption.speedLimit
+					|| Math.abs(currentAngle - bestAngle) <= ShuntConstants.EPSILON && current.speedLimit == bestOption.speedLimit && current.endNode.asLong() < bestOption.endNode.asLong()) {
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	public static WalkResult walk(Map<BlockPos, Map<BlockPos, Rail>> rails, ShuntPath path, TransportMode transportMode, double headDistance, double requiredAhead, WalkSink sink) {
+		int guard = 0;
+		while (guard++ < ShuntConstants.MAX_RAILS_AHEAD && path.tailDistance() - headDistance < requiredAhead) {
+			if (path.isEmpty()) {
+				sink.onDeadEnd(0);
+				return WalkResult.DEAD_END;
+			}
+
+			final PathData last = path.last();
+			final List<ShuntOption> options = enumerate(rails, last.getEndingPos(), last, transportMode);
+
+			if (options.isEmpty()) {
+				sink.onDeadEnd(path.tailDistance());
+				return WalkResult.DEAD_END;
+			}
+			if (options.size() == 1) {
+				path.append(entry(options.get(0), last.getEndingPos()));
+				continue;
+			}
+
+			final int defaultIndex = defaultIndex(options);
+			final ShuntJunction junction = new ShuntJunction(last.getEndingPos(), path.size() - 1, path.tailDistance(), forwardAngleDeg(last), options, defaultIndex);
+			path.append(entry(options.get(defaultIndex), last.getEndingPos()));
+			sink.onJunction(junction);
+		}
+
+		return WalkResult.LIMIT;
+	}
+
+	public static PathData entry(ShuntOption option, BlockPos startingPos) {
+		return ShuntPath.entry(option.rail, startingPos, option.endNode);
+	}
+
+	public static Rail reverseRail(Map<BlockPos, Map<BlockPos, Rail>> rails, PathData pathData) {
+		if (pathData == null) {
+			return null;
+		}
+		final Map<BlockPos, Rail> connections = rails.get(pathData.getEndingPos());
+		if (connections == null) {
+			return null;
+		}
+		final Rail rail = connections.get(pathData.startingPos);
+		return rail == null || rail.railType == RailType.NONE ? null : rail;
+	}
+
+	public static double forwardAngleDeg(PathData pathData) {
+		return pathData.rail == null ? 0 : pathData.rail.facingEnd.getOpposite().angleDegrees;
+	}
+
+	public static double normalizeDegrees(double degrees) {
+		double result = degrees % 360;
+		if (result > 180) {
+			result -= 360;
+		}
+		if (result <= -180) {
+			result += 360;
+		}
+		return result;
+	}
+}

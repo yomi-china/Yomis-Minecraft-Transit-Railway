@@ -61,7 +61,14 @@ public class RenderDrivingOverlay implements IGui {
 	private static final float HUB_CORE_RADIUS = 1.9F;
 	private static final float HUB_OUTER_RADIUS = 2.5F;
 
+	/** How often the recommended speed is recomputed; it is only recomputed while the overlay is drawn. */
 	private static final long RECOMMENDED_SPEED_INTERVAL_MS = 500;
+	/**
+	 * Time constant of the display-only smoothing. This is a lag, never a lead: the marker catches up with
+	 * the sampled value and then stays exactly on it until the next sample, so it can only be behind the
+	 * real recommended speed (tiny) and never ahead of it while braking.
+	 */
+	private static final double RECOMMENDED_SPEED_SMOOTHING_MS = 250;
 	private static final float RECOMMENDED_MARKER_TIP_RADIUS = RADIUS - 1.5F;
 	private static final float RECOMMENDED_MARKER_BASE_RADIUS = RADIUS - 8;
 	private static final float RECOMMENDED_MARKER_HALF_WIDTH = 2.2F;
@@ -70,9 +77,15 @@ public class RenderDrivingOverlay implements IGui {
 	private static final float RECOMMENDED_BLUE = 0;
 
 	private static TrainClient recommendedSpeedTrain;
-	private static float previousRecommendedSpeed;
-	private static float currentRecommendedSpeed;
+	/** Positions travelled per second, so the interpolation can follow the train instead of staying behind. */
+	private static float previousTrainSpeed;
+	/** The recommended speed the train actually had at the last two samples, in blocks per tick. */
+	private static float previousSampledRecommendedSpeed;
+	private static float sampledRecommendedSpeed;
+	/** Display-only smoothed value in blocks per tick. */
+	private static float displayedRecommendedSpeed;
 	private static long recommendedSpeedSampleMillis;
+	private static long recommendedSpeedFrameMillis;
 
 	private static final float MANUAL_TEXT_SCALE = 0.75F;
 
@@ -412,23 +425,72 @@ public class RenderDrivingOverlay implements IGui {
 	}
 
 	/**
-	 * The automatic driving speed for the current position, sampled every half second and interpolated in
-	 * between so the marker glides instead of jumping between samples. Only called while the overlay is
-	 * drawn, so no work is done for trains that are not being driven manually.
+	 * The recommended speed to show on the marker, in km/h.
+	 * <p>
+	 * The recommended speed is only recomputed every {@link #RECOMMENDED_SPEED_INTERVAL_MS}. To keep the
+	 * marker moving smoothly instead of stepping every half second, it is extrapolated along the braking or
+	 * accelerating curve the train is currently following, and then a simple low pass filter glides over to
+	 * it. The filter only ever lags: it catches up within a few frames and then stays exactly on the target,
+	 * so the marker is never shown above the real recommended speed while braking (nor below it while
+	 * accelerating). Only called while the overlay is drawn, so no work is done for trains that are not being
+	 * driven manually.
 	 */
 	private static float getRecommendedSpeedKmh() {
 		final long now = System.currentTimeMillis();
 		if (recommendedSpeedTrain != trainClient) {
 			recommendedSpeedTrain = trainClient;
-			previousRecommendedSpeed = currentRecommendedSpeed = trainClient.getRecommendedSpeed();
+			previousTrainSpeed = trainClient.getSpeed();
+			previousSampledRecommendedSpeed = sampledRecommendedSpeed = trainClient.getRecommendedSpeed();
+			displayedRecommendedSpeed = sampledRecommendedSpeed;
 			recommendedSpeedSampleMillis = now;
+			recommendedSpeedFrameMillis = now;
 		} else if (now - recommendedSpeedSampleMillis >= RECOMMENDED_SPEED_INTERVAL_MS) {
-			previousRecommendedSpeed = currentRecommendedSpeed;
-			currentRecommendedSpeed = trainClient.getRecommendedSpeed();
+			previousSampledRecommendedSpeed = sampledRecommendedSpeed;
+			previousTrainSpeed = trainClient.getSpeed();
+			sampledRecommendedSpeed = trainClient.getRecommendedSpeed();
 			recommendedSpeedSampleMillis = now;
 		}
-		final float progress = Mth.clamp((now - recommendedSpeedSampleMillis) / (float) RECOMMENDED_SPEED_INTERVAL_MS, 0, 1);
-		return Mth.lerp(progress, previousRecommendedSpeed, currentRecommendedSpeed) * 20 * 3.6F;
+
+		final float deltaSeconds = Mth.clamp((now - recommendedSpeedFrameMillis) / 1000F, 0, 0.1F);
+		recommendedSpeedFrameMillis = now;
+		final float targetSpeed = getExtrapolatedRecommendedSpeed(now);
+
+		final float smoothing = (float) (1 - Math.exp(-deltaSeconds * 1000 / RECOMMENDED_SPEED_SMOOTHING_MS));
+		displayedRecommendedSpeed += (targetSpeed - displayedRecommendedSpeed) * smoothing;
+		return displayedRecommendedSpeed * 20 * 3.6F;
+	}
+
+	/**
+	 * Advances the last sampled recommended speed along the train's own speed profile, so the target follows the
+	 * braking curve instead of holding a stale value for up to half a second. It never moves the target faster
+	 * than the train can actually change speed (train acceleration plus the driving notch), and never beyond the
+	 * sampled value of the next recompute.
+	 */
+	private static float getExtrapolatedRecommendedSpeed(long now) {
+		final float elapsedSeconds = Mth.clamp((now - recommendedSpeedSampleMillis) / 1000F, 0, RECOMMENDED_SPEED_INTERVAL_MS / 1000F);
+
+		// Autopilot braking follows v = sqrt(2 * b * d), so the rate of change is b = v^2 / (2 * d). The client
+		// does not know the current braking distance, but v' = -(b / v) * speed holds for any distance, and the
+		// target speed change between two samples gives us b / v. W is the position walked per second, the
+		// train's own variation plus the worst manual acceleration rate, so the estimate cannot run away.
+		final float sampledChange = sampledRecommendedSpeed - previousSampledRecommendedSpeed;
+		final float trainSpeed = trainClient.getSpeed();
+		final float trainAcceleration = (trainSpeed - previousTrainSpeed) * 20;
+		final float expectedAcceleration = Math.max(0, trainClient.getAccelerationConstant()) * 20;
+		final float distanceTolerance = Math.abs(trainSpeed - trainClient.getRecommendedSpeed()) + 0.02F;
+		final float positionSpeed = trainSpeed + Math.max(Math.abs(trainAcceleration), expectedAcceleration);
+		if (distanceTolerance <= 0.02F || Math.abs(sampledChange) < 1.0E-5F) {
+			return sampledRecommendedSpeed;
+		}
+		final float rate = -sampledChange / distanceTolerance;
+		final float rawTarget = sampledRecommendedSpeed + rate * positionSpeed * elapsedSeconds;
+
+		// Clamp towards the next sampled value so the marker never runs past what the profile will say.
+		if (sampledChange < 0) {
+			return Math.max(Mth.clamp(rawTarget, sampledRecommendedSpeed, previousSampledRecommendedSpeed), sampledRecommendedSpeed);
+		} else {
+			return Math.min(Mth.clamp(rawTarget, previousSampledRecommendedSpeed, sampledRecommendedSpeed), sampledRecommendedSpeed);
+		}
 	}
 
 	private static void writeRecommendedSpeedMarker(VertexConsumer consumer, Matrix4f pose, float angleDegrees) {
@@ -508,6 +570,14 @@ public class RenderDrivingOverlay implements IGui {
 		}
 		RenderDrivingOverlay.trainClient = trainClient;
 		coolDown = 2;
+	}
+
+	/**
+	 * Drops the smoothing state, for example when the recommended speed setting is toggled so the marker
+	 * starts again exactly on the current recommended speed. The next draw re-seeds everything.
+	 */
+	public static void resetRecommendedSpeed() {
+		recommendedSpeedTrain = null;
 	}
 
 	private static void drawCenteredText(GuiGraphics guiGraphics, Minecraft client, String text, int color) {

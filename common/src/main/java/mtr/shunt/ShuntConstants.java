@@ -1,0 +1,28 @@
+package mtr.shunt;
+
+public interface ShuntConstants {
+
+	double EPSILON = 1.0E-6;
+
+	int MAX_SPEED_KMH = 100;
+
+	double REQUIRED_AHEAD_MIN = 32;
+	double REQUIRED_AHEAD_MARGIN = 24;
+
+	double TRIGGER_MIN = 24;
+	double TRIGGER_MAX = 96;
+	double TRIGGER_TICKS = 50;
+
+	int MAX_RAILS_AHEAD = 160;
+	int MAX_RAILS_BEHIND = 24;
+	int COMPACT_THRESHOLD = 64;
+	int VALIDATE_INTERVAL = 10;
+	int SYNC_INTERVAL = 10;
+
+	int OWNER_GRACE_TICKS = 200;
+	int IDLE_FREEZE_TICKS = 1200;
+	int FROZEN_DESPAWN_TICKS = 2400;
+	int FROZEN_STATUS_INTERVAL = 20;
+
+	int MAX_OP_QUEUE = 64;
+}

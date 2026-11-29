@@ -32,7 +32,7 @@ public class VehicleRidingServer {
 
 		if (canMount) {
 			final double margin = halfLength + BOX_PADDING;
-			world.getEntitiesOfClass(Player.class, new AABB(carX + margin, carY + margin, carZ + margin, carX - margin, carY - margin, carZ - margin), player -> !player.isSpectator() && !ridingEntities.contains(player.getUUID()) && railwayData.railwayDataCoolDownModule.canRide(player) && canRide.apply(player)).forEach(player -> {
+			world.getEntitiesOfClass(Player.class, new AABB(carX + margin, carY + margin, carZ + margin, carX - margin, carY - margin, carZ - margin), player -> !player.isSpectator() && !ridingEntities.contains(player.getUUID()) && railwayData.railwayDataCoolDownModule.canRide(player) && canRide.apply(player) && !railwayData.isPlayerRidingAnyVehicle(player)).forEach(player -> {
 				final Vec3 positionRotated = player.position().subtract(carX, carY, carZ).yRot(-carYaw).xRot(-carPitch);
 				if (Math.abs(positionRotated.x) < halfWidth + INNER_PADDING && Math.abs(positionRotated.y) < 2.5 && Math.abs(positionRotated.z) <= halfLength && !railwayData.railwayDataCoolDownModule.shouldDismount(player)) {
 					ridingEntities.add(player.getUUID());
@@ -55,7 +55,9 @@ public class VehicleRidingServer {
 			if (player != null) {
 				final boolean remove;
 
-				if (player.isSpectator() || railwayData.railwayDataCoolDownModule.shouldDismount(player)) {
+				if (railwayData.shouldReleasePlayer(player, id)) {
+					remove = true;
+				} else if (player.isSpectator() || railwayData.railwayDataCoolDownModule.shouldDismount(player)) {
 					remove = true;
 				} else if (doorOpen) {
 					final Vec3 positionRotated = player.position().subtract(carX, carY, carZ).yRot(-carYaw).xRot(-carPitch);

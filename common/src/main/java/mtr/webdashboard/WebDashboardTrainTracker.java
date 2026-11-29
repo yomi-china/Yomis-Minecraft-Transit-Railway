@@ -119,8 +119,12 @@ public final class WebDashboardTrainTracker {
 	}
 
 	private static void sample(MinecraftServer server) {
-		final int hz = Math.max(1, Math.min(10, WebDashboardSettings.get().getTrainsPushHz()));
-		final long minIntervalMillis = Math.max(50L, 1000L / hz);
+		final int configuredHz = WebDashboardSettings.get().getTrainsPushHz();
+		final int requestedHz = WebDashboardTrainStreams.maxRequestedHz();
+		final int hz = Math.max(1, Math.min(10, Math.max(configuredHz, requestedHz)));
+		// The scheduler ticks every 100 ms; subtract a few ms so a 100 ms target is not skipped by a
+		// 99 ms elapsed measurement (which turns 10 Hz into an uneven 5/10 Hz stream).
+		final long minIntervalMillis = Math.max(40L, 1000L / hz - 8L);
 		final long now = System.currentTimeMillis();
 
 		for (final String dimension : WebDashboardTrainStreams.subscribedDimensions()) {

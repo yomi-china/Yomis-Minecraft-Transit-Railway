@@ -6,6 +6,7 @@ import {
 	createView,
 	fitBounds,
 	gridSpacing,
+	hitTestAreas,
 	hitTestSavedRails,
 	isAreaVisible,
 	outlineWorldWidth,
@@ -21,14 +22,15 @@ import {
 	AREA_CORNER_RADIUS_PX,
 	SAVED_RAIL_CORNER_RADIUS_PX,
 	clampCornerRadius,
+	easeOutCubic,
 	isSaneArea,
 	isSanePoint,
 	snapAreaCorners,
 	FLY_DURATION_MS,
 	interpolateView
-} from './mapview.js?v=65';
-import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=65';
-import { planFocus, sameView } from './focus.js?v=65';
+} from './mapview.js?v=100';
+import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=100';
+import { planFocus, sameView } from './focus.js?v=100';
 
 const DRAG_THRESHOLD_PX = 4;
 const THEME_EVENT = 'mtr-themechange';
@@ -85,6 +87,8 @@ function readMapTheme() {
 		editingFill: light ? 'rgba(28, 28, 28, 0.06)' : 'rgba(255, 255, 255, 0.06)',
 		areaFill: accentRgba(accentText, 0.08),
 		areaFillSelected: accentRgba(accentText, 0.14),
+		areaFillHover: accentRgba(accentText, 0.16),
+		areaOutlineHover: accentRgba(accentText, 0.95),
 		areaOutlineFallback: accentRgba(accentText, 0.55),
 		areaOutlineSelected: accentRgba(accentText, 0.9),
 		savedRail: light ? 'rgba(28, 28, 28, 0.62)' : 'rgba(255, 255, 255, 0.6)',
@@ -116,6 +120,7 @@ const mapState = {
 	tab: 'stations',
 	selectedId: null,
 	childFocusId: null,
+	hoverId: null,
 	edit: null
 };
 
@@ -139,6 +144,13 @@ let focusPulseFrame = 0;
 let focusPulseStart = 0;
 let focusPulseValue = 0;
 let focusPulseLastPaint = 0;
+let hoverAlpha = 0;
+let hoverFrame = 0;
+let hoverFrom = 0;
+let hoverTo = 0;
+let hoverStart = 0;
+
+const HOVER_FADE_MS = 160;
 
 export function init(canvas, callbacks) {
 	el.canvas = canvas;
@@ -163,6 +175,7 @@ export function init(canvas, callbacks) {
 	canvas.addEventListener('pointercancel', onPointerUp);
 	canvas.addEventListener('pointerleave', () => {
 		el.pointer.valid = false;
+		setHover(null);
 		notifyPointer();
 		redraw();
 	});
@@ -179,6 +192,10 @@ export function init(canvas, callbacks) {
 export function dispose() {
 	cancelFlight();
 	stopFocusPulse();
+	if (hoverFrame) {
+		cancelAnimationFrame(hoverFrame);
+		hoverFrame = 0;
+	}
 	if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
 		window.removeEventListener(THEME_EVENT, onThemeChange);
 	}
@@ -211,6 +228,7 @@ export function setMode(mode) {
 		return;
 	}
 	mapState.mode = mode;
+	setHover(null);
 	rebuildGroups();
 	redraw();
 }
@@ -220,6 +238,7 @@ export function setTab(tab) {
 		return;
 	}
 	mapState.tab = tab;
+	setHover(null);
 	rebuildGroups();
 	redraw();
 }
@@ -572,6 +591,12 @@ function drawAreas() {
 		const fill = selected ? mapTheme.areaFillSelected : mapTheme.areaFill;
 		const outline = selected ? mapTheme.areaOutlineSelected : (rgbToCss(area.color) || mapTheme.areaOutlineFallback);
 		drawAreaShape(area, outline, fill);
+		if (!selected && hoverAlpha > 0.01 && mapState.hoverId != null && String(area.id) === mapState.hoverId) {
+			context.save();
+			context.globalAlpha = hoverAlpha;
+			drawAreaShape(area, mapTheme.areaOutlineHover, mapTheme.areaFillHover);
+			context.restore();
+		}
 	});
 }
 
@@ -587,6 +612,65 @@ function areaKeyForTab() {
 
 function matchesMode(object) {
 	return mapState.mode === 'all' || object.transportMode === mapState.mode;
+}
+
+/** @returns {{id: string, area: object}|null} the area under the pointer on the current tab, mode-filtered. */
+function areaHitAt(worldX, worldZ) {
+	const key = areaKeyForTab();
+	if (!key) {
+		return null;
+	}
+	return hitTestAreas(mapState.world ? mapState.world[key] : null, worldX, worldZ, {
+		mode: key === 'depots' ? mapState.mode : 'all'
+	});
+}
+
+function updateHover(worldX, worldZ) {
+	if (isEditing(mapState.edit)) {
+		setHover(null);
+		return;
+	}
+	const hit = areaHitAt(worldX, worldZ);
+	setHover(hit ? hit.id : null);
+}
+
+/**
+ * Hovering an area is the map telling you it can be clicked. The 160ms fade keeps the outline from blinking
+ * when the pointer crosses many small selections at low zoom.
+ */
+function setHover(id) {
+	const next = id == null ? null : String(id);
+	if (next === mapState.hoverId) {
+		return;
+	}
+	mapState.hoverId = next;
+	if (el.canvas) {
+		el.canvas.style.cursor = next ? 'pointer' : '';
+	}
+	startHoverFade(next ? 1 : 0);
+}
+
+function startHoverFade(target) {
+	hoverFrom = hoverAlpha;
+	hoverTo = target;
+	hoverStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+	const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+		&& window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	if (reduce) {
+		hoverAlpha = target;
+		redraw();
+		return;
+	}
+	if (hoverFrame) {
+		return;
+	}
+	const step = now => {
+		const progress = Math.min(1, (now - hoverStart) / HOVER_FADE_MS);
+		hoverAlpha = hoverFrom + (hoverTo - hoverFrom) * easeOutCubic(progress);
+		redraw();
+		hoverFrame = progress < 1 ? requestAnimationFrame(step) : 0;
+	};
+	hoverFrame = requestAnimationFrame(step);
 }
 
 function drawAreaShape(area, outlineColor, fillColor) {
@@ -831,11 +915,11 @@ function drawPlayers() {
 		const y = Math.round(screen.y);
 
 		context.fillStyle = mapTheme.playerHalo;
-		context.fillRect(x - 2, y - 3, 4, 6);
-		context.fillRect(x - 3, y - 2, 6, 4);
+		context.fillRect(x - 5, y - 6, 10, 12);
+		context.fillRect(x - 6, y - 5, 12, 10);
 
 		context.fillStyle = argbToRgba(COLOR_PLAYER_MARKER);
-		context.fillRect(x - 2, y - 2, 4, 4);
+		context.fillRect(x - 4, y - 4, 8, 8);
 	});
 }
 
@@ -904,6 +988,7 @@ function onPointerDown(event) {
 	const pans = event.button === 1 || (!editing && event.button === 0) || (editing && event.button === 2);
 
 	if (pans) {
+		setHover(null);
 		pointerState = { kind: 'pan', lastX: point.x, lastY: point.y, moved: false };
 		cancelFlight();
 		el.canvas.setPointerCapture(event.pointerId);
@@ -949,6 +1034,7 @@ function onPointerMove(event) {
 			notifyDraft();
 		}
 	} else {
+		updateHover(world.x, world.z);
 		redraw();
 	}
 
@@ -982,15 +1068,17 @@ function onPointerUp(event) {
 	if (state.kind === 'pan' && !state.moved && event.button === 0) {
 		const point = toCanvasPoint(event);
 		const world = screenToWorld(view, point.x, point.y);
-		const hit = hitTestSavedRails(savedRailGroups, world.x, world.z);
+		const railHit = hitTestSavedRails(savedRailGroups, world.x, world.z);
+		const areaHit = railHit ? null : areaHitAt(world.x, world.z);
 		if (handlers.onSelect) {
-			handlers.onSelect(hit ? hit.item.id : null, {
+			handlers.onSelect(railHit ? railHit.item.id : areaHit ? areaHit.id : null, {
 				clientX: event.clientX,
 				clientY: event.clientY,
 				x: point.x,
 				y: point.y,
 				worldX: world.x,
-				worldZ: world.z
+				worldZ: world.z,
+				kind: railHit ? 'saved' : areaHit ? (mapState.tab === 'depots' ? 'depot' : 'station') : null
 			});
 		}
 	}
@@ -1113,11 +1201,23 @@ export function followTo(worldX, worldZ, damping) {
 }
 
 export function focusOnTarget(kind, object, index) {
-	const plan = planFocus(kind, object, index, view);
+	const plan = planFocus(kind, object, index, view, focusInsets());
 	if (plan.targetView) {
 		flyTo(plan.targetView);
 	}
 	return { animate: plan.animate, anchorScreen: plan.anchorScreen, hasArea: plan.hasArea, isEmpty: plan.isEmpty };
+}
+
+/**
+ * @returns {{left: number, right: number, top: number, bottom: number}|null} the space the sidebar and the
+ *          edit card cover, or null when the map is too narrow for framing between them.
+ */
+function focusInsets() {
+	if (view.width < 900) {
+		return null;
+	}
+	const sidebar = parseFloat(cssColor('--ui-sidebar-width', '360')) || 360;
+	return { left: sidebar + 32, right: 356, top: 16, bottom: 16 };
 }
 
 function notifyPointer() {

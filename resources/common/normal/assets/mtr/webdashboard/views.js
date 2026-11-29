@@ -1,6 +1,6 @@
-import { f, t } from './i18n.js?v=65';
-import { MODE_ALL, MODES, countForMode } from './lists.js?v=65';
-import { getTrainSettings } from './train-settings.js?v=65';
+import { f, t } from './i18n.js?v=100';
+import { MODE_ALL, MODES, countForMode } from './lists.js?v=100';
+import { getTrainSettings } from './train-settings.js?v=100';
 
 const el = {
 	body: document.body,
@@ -11,6 +11,7 @@ const el = {
 	searchClear: document.getElementById('search-clear'),
 	list: document.getElementById('list'),
 	empty: document.getElementById('list-empty'),
+	listCount: document.getElementById('list-count'),
 	refresh: document.getElementById('refresh'),
 	readOnlyBadge: document.getElementById('readonly-badge'),
 	worldLabel: document.getElementById('world-label'),
@@ -37,12 +38,21 @@ export function setCanEdit(canEdit) {
 	el.readOnlyBadge.hidden = false;
 	el.readOnlyBadge.dataset.state = canEdit ? 'editable' : 'readonly';
 	el.readOnlyBadge.textContent = t(canEdit ? 'editableBadge' : 'readOnlyBadge');
+	if (canEdit) {
+		el.readOnlyBadge.removeAttribute('title');
+		el.readOnlyBadge.removeAttribute('aria-description');
+	} else {
+		el.readOnlyBadge.title = t('readOnlyHint');
+		el.readOnlyBadge.setAttribute('aria-description', t('readOnlyHint'));
+	}
 }
 
 export function setWorldLabel(dimension) {
 	if (el.worldLabel) {
-		el.worldLabel.textContent = dimension || '';
-		el.worldLabel.hidden = !dimension;
+		const label = dimension ? String(dimension).replace(/^minecraft:/, '') : '';
+		el.worldLabel.textContent = label;
+		el.worldLabel.title = dimension || '';
+		el.worldLabel.hidden = !label;
 	}
 }
 
@@ -197,6 +207,10 @@ function renderTabs(activeTab) {
 		button.setAttribute('role', 'tab');
 		button.setAttribute('aria-selected', String(tab === activeTab));
 		button.textContent = t(key);
+		if (tab === activeTab) {
+			// The active pill can be dragged onto another tab; say so, or nobody will find it.
+			button.title = t('tabDragHint');
+		}
 		return button;
 	}));
 	updateTabsIndicator();
@@ -225,6 +239,8 @@ function renderModes(activeMode, activeTab, index) {
 			badge.className = 'chip__count';
 			badge.textContent = String(count);
 			button.appendChild(badge);
+			// A filter that can only ever return nothing is a dead end; keep it visible but not clickable.
+			button.disabled = count === 0;
 		}
 
 		return button;
@@ -247,6 +263,9 @@ function renderList(rows, state, context = {}) {
 		el.list.replaceChildren();
 		el.empty.hidden = false;
 		el.empty.dataset.state = state;
+		if (el.listCount) {
+			el.listCount.textContent = '';
+		}
 
 		const title = el.empty.querySelector('[data-empty-title]');
 		const body = el.empty.querySelector('[data-empty-body]');
@@ -262,7 +281,42 @@ function renderList(rows, state, context = {}) {
 	}
 
 	el.empty.hidden = true;
-	el.list.replaceChildren(...rows.map((row, position) => renderRow(row, position, context)));
+	const rendered = rows.map((row, position) => renderRow(row, position, context));
+	el.list.replaceChildren(...rendered);
+	// One tab stop for the whole list, on the selected row (or the first), the way a listbox works. Without
+	// this every row is a tab stop and a keyboard user has to tab through the whole list to leave it.
+	if (context.canEdit) {
+		const tabStop = rendered.find(node => node.dataset.id === context.selectedId) || rendered[0];
+		rendered.forEach(node => {
+			node.tabIndex = node === tabStop ? 0 : -1;
+		});
+	}
+	renderCount(rows.length, context);
+}
+
+/** The sidebar's bottom readout: how many rows the current tab, filter and search leave. */
+function renderCount(count, context) {
+	if (!el.listCount) {
+		return;
+	}
+	const key = context.rowKind === 'route'
+		? 'countRoutes'
+		: context.rowKind === 'depot' ? 'countDepots' : 'countStations';
+	el.listCount.textContent = f(key, count);
+}
+
+/**
+ * Brings a row back into view after a save. A rename re-sorts the list, so the row the card just edited
+ * can move out of the viewport; this keeps the confirmation attached to something the user can see.
+ */
+export function revealRow(id) {
+	if (!el.list || id == null) {
+		return;
+	}
+	const row = Array.from(el.list.querySelectorAll('.row')).find(node => node.dataset.id === String(id));
+	if (row && typeof row.scrollIntoView === 'function') {
+		row.scrollIntoView({ block: 'nearest' });
+	}
 }
 
 function emptyTitle(state, context) {
@@ -320,7 +374,7 @@ function renderRow(row, position, context) {
 	if (row.summary && row.summary.length > 0) {
 		const summary = document.createElement('span');
 		summary.className = 'row__summary';
-		summary.textContent = row.summary.map(part => (part.key ? f(part.key, part.value) : part.literal)).join(' ');
+		summary.textContent = row.summary.map(part => (part.key ? f(part.key, part.value) : part.literal)).join(' · ');
 		text.appendChild(summary);
 	}
 
@@ -558,13 +612,39 @@ export function bindSidebar(handlers) {
 			handlers.onSelect(row.dataset.id);
 		});
 		el.list.addEventListener('keydown', event => {
-			if (event.key !== 'Enter' && event.key !== ' ') {
+			const row = event.target && typeof event.target.closest === 'function'
+				? event.target.closest('.row')
+				: null;
+			if (!row) {
 				return;
 			}
-			if (event.target.classList.contains('row')) {
+			if (event.key === 'Enter' || event.key === ' ') {
 				event.preventDefault();
-				handlers.onSelect(event.target.dataset.id);
+				handlers.onSelect(row.dataset.id);
+				return;
 			}
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') {
+				return;
+			}
+			const rows = Array.from(el.list.querySelectorAll('.row'));
+			const index = rows.indexOf(row);
+			if (index < 0) {
+				return;
+			}
+			const next = event.key === 'Home'
+				? 0
+				: event.key === 'End' ? rows.length - 1
+					: event.key === 'ArrowDown' ? Math.min(rows.length - 1, index + 1)
+						: Math.max(0, index - 1);
+			if (next === index) {
+				return;
+			}
+			event.preventDefault();
+			rows.forEach(node => {
+				node.tabIndex = -1;
+			});
+			rows[next].tabIndex = 0;
+			rows[next].focus();
 		});
 	}
 

@@ -101,8 +101,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 
 	@Override
 	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState blockState, BlockEntityType<T> type) {
-		// The redstone state is only needed on the logical server; skipping the client avoids
-		// ticking every door block entity while rendering.
 		if (level.isClientSide) {
 			return null;
 		}

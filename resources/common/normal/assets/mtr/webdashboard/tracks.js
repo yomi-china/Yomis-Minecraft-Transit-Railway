@@ -1,6 +1,6 @@
-import { DataErrorKind, DataFailure, fetchTracks } from './api.js?v=65';
-import { argbToRgba, visibleWorldBounds } from './mapview.js?v=65';
-import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT, OVERLAY_DEFAULTS } from './overlay-settings.js?v=65';
+import { DataErrorKind, DataFailure, fetchTracks } from './api.js?v=100';
+import { argbToRgba, visibleWorldBounds } from './mapview.js?v=100';
+import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT, OVERLAY_DEFAULTS } from './overlay-settings.js?v=100';
 
 /**
  * Track overlay: viewport-scoped rail geometry.
@@ -611,11 +611,11 @@ function drawTrunks(context, scale, light, settings) {
 	const monochromeColor = light ? '#1c1c1c' : '#ffffff';
 	context.lineCap = 'round';
 	context.lineJoin = 'round';
-	context.lineWidth = (2 * settings.thickness) / scale;
+	context.lineWidth = (2.4 * settings.thickness) / scale;
 	context.setLineDash([]);
 	for (const trunk of trunkPaths) {
 		context.strokeStyle = monochrome ? monochromeColor : (trunk.color ? argbToRgba(trunk.color) : FALLBACK_COLOR);
-		context.globalAlpha = light ? 0.72 : 0.82;
+		context.globalAlpha = light ? 0.82 : 0.9;
 		if (trunk.path) {
 			context.stroke(trunk.path);
 		} else if (Array.isArray(trunk.points) && trunk.points.length > 1) {

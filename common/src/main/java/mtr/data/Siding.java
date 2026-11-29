@@ -4,6 +4,7 @@ import io.netty.buffer.Unpooled;
 import mtr.packet.IPacket;
 import mtr.path.PathData;
 import mtr.path.PathFinder;
+import mtr.shunt.ShuntManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -21,6 +22,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 	private Level world;
 	private Depot depot;
+	private Map<BlockPos, Map<BlockPos, Rail>> rails;
 	private String trainId;
 	private String baseTrainType;
 	private int trainCars;
@@ -28,32 +30,14 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private int maxTrains;
 	private boolean isManual;
 	private int maxManualSpeed;
+	private boolean shuntMode;
 	private boolean enablePredictiveBraking;
 	private boolean enableDelayedAcceleration;
-	/**
-	 * The highest speed the vehicles on this siding may run at, in km/h, or {@code 0} for "no limit of its own".
-	 * <p>
-	 * The rail under the train keeps deciding its own limit; the speed a train actually runs at is the lower of
-	 * the two. The value is pushed into every train on the next tick (see {@link #simulateTrain}) instead of
-	 * only into newly spawned ones, so an edit applies to the trains that are already running.
-	 */
 	private int maxVehicleSpeed;
 	private int repeatIndex1;
 	private int repeatIndex2;
 	private float accelerationConstant;
-	/**
-	 * The braking rate for trains leaving this siding, kept apart from {@link #accelerationConstant}.
-	 * <p>
-	 * It is never allowed to fall out of the acceleration range, and whenever a save or a packet written
-	 * before the two rates were separated is read, it is set to {@link #accelerationConstant}. That keeps
-	 * every old world, and every addon that only speaks the old one-value API, running exactly as before.
-	 */
 	private float decelerationConstant;
-	/**
-	 * Set when something the pre-simulated arrival times depend on changed, so the next server tick rebuilds
-	 * them once. A flag rather than an immediate rebuild because a single edit touches several of those
-	 * settings, and because the client has no use for the rebuild at all.
-	 */
 	private boolean timeSegmentsDirty;
 
 	public final float railLength;
@@ -70,6 +54,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private static final String KEY_MAX_TRAINS = "max_trains";
 	private static final String KEY_IS_MANUAL = "is_manual";
 	private static final String KEY_MAX_MANUAL_SPEED = "max_manual_speed";
+	private static final String KEY_SHUNT_MODE = "shunt_mode";
 	private static final String KEY_PATH = "path";
 	private static final String KEY_REPEAT_INDEX_1 = "repeat_index_1";
 	private static final String KEY_REPEAT_INDEX_2 = "repeat_index_2";
@@ -112,6 +97,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		maxTrains = messagePackHelper.getInt(KEY_MAX_TRAINS);
 		isManual = messagePackHelper.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = messagePackHelper.getInt(KEY_MAX_MANUAL_SPEED);
+		shuntMode = messagePackHelper.getBoolean(KEY_SHUNT_MODE, false);
 		enablePredictiveBraking = messagePackHelper.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = messagePackHelper.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
 		// Worlds saved before the vehicle limit existed have no such key; reading it as 0 means "unlimited",
@@ -137,6 +123,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			train.enableDelayedAcceleration = enableDelayedAcceleration;
 			train.maxVehicleSpeed = maxVehicleSpeed;
 		}
+		// A shunting session does not survive a reload; dropping the train lets the normal spawn logic put a
+		// fresh one on the siding instead of leaving a car with a private path it can no longer resolve.
+		trains.removeIf(TrainServer::isShunting);
 		generateDistances();
 	}
 
@@ -150,6 +139,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		maxTrains = compoundTag.getInt(KEY_MAX_TRAINS);
 		isManual = compoundTag.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = compoundTag.getInt(KEY_MAX_MANUAL_SPEED);
+		shuntMode = compoundTag.getBoolean(KEY_SHUNT_MODE);
 		enablePredictiveBraking = compoundTag.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = compoundTag.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
 		maxVehicleSpeed = clampMaxVehicleSpeed(compoundTag.getInt(KEY_MAX_VEHICLE_SPEED));
@@ -191,6 +181,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		decelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : tempDecelerationConstant < Train.MIN_ACCELERATION ? accelerationConstant : tempDecelerationConstant;
 		enableDelayedAcceleration = packet.readBoolean();
 		maxVehicleSpeed = clampMaxVehicleSpeed(packet.readInt());
+		shuntMode = packet.readBoolean();
 	}
 
 	@Override
@@ -217,14 +208,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		messagePacker.packString(KEY_ACCELERATION_CONSTANT).packFloat(accelerationConstant);
 		messagePacker.packString(KEY_DECELERATION_CONSTANT).packFloat(decelerationConstant);
 		messagePacker.packString(KEY_MAX_VEHICLE_SPEED).packInt(maxVehicleSpeed);
+		messagePacker.packString(KEY_SHUNT_MODE).packBoolean(shuntMode);
 		RailwayData.writeMessagePackDataset(messagePacker, path, KEY_PATH);
 	}
 
 	@Override
 	public int messagePackLength() {
-		// One more map entry than before: the vehicle speed limit. The count has to be exact, because it becomes
-		// the map header of the save file and of the reduced hash.
-		return super.messagePackLength() + 16;
+		// One more map entry than before: the vehicle speed limit and the shunting mode flag. The count has to be
+		// exact, because it becomes the map header of the save file and of the reduced hash.
+		return super.messagePackLength() + 17;
 	}
 
 	@Override
@@ -247,6 +239,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		packet.writeFloat(decelerationConstant);
 		packet.writeBoolean(enableDelayedAcceleration);
 		packet.writeInt(maxVehicleSpeed);
+		packet.writeBoolean(shuntMode);
 	}
 
 	@Override
@@ -299,6 +292,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				// Its own key, and its own payload, so that code written against the older setUnlimitedTrains
 				// overloads (which knows nothing about a vehicle limit) keeps those values instead of wiping it.
 				applyMaxVehicleSpeed(clampMaxVehicleSpeed(packet.readInt()));
+				break;
+			case KEY_SHUNT_MODE:
+				shuntMode = packet.readBoolean();
 				break;
 			default:
 				super.update(key, packet);
@@ -414,6 +410,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	public void setSidingData(Level world, Depot depot, Map<BlockPos, Map<BlockPos, Rail>> rails) {
 		this.world = world;
 		this.depot = depot;
+		this.rails = rails;
 
 		if (depot == null) {
 			trains.clear();
@@ -553,6 +550,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 		int trainsAtDepot = 0;
 		boolean spawnTrain = true;
+		boolean hasShuntTrain = false;
 
 		final Set<Long> railProgressSet = new HashSet<>();
 		final Set<TrainServer> trainsToRemove = new HashSet<>();
@@ -563,9 +561,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				drivingSettingsChanged = true;
 			}
 
-			// Predictive braking was only handed to a train when it spawned, so turning it on for a siding left
-			// the trains that were already running braking late. Copied here for the same reason as the two
-			// settings below: an edit has to reach every train on the siding, not just the next one.
 			if (train.enablePredictiveBraking != enablePredictiveBraking) {
 				train.enablePredictiveBraking = enablePredictiveBraking;
 				drivingSettingsChanged = true;
@@ -582,8 +577,21 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				trainsToSync.add(train);
 			}
 
+			final boolean shunting = train.isShunting();
+			ShuntManager.tickTrain(world, train, rails, trainsToSync);
+			if (train.isShuntRemoveRequested()) {
+				trainsToRemove.add(train);
+			}
+
 			if (train.simulateTrain(world, 1, depot, dataCache, trainPositions, trainsInPlayerRange, schedulesForPlatform, trainDelays)) {
 				trainsToSync.add(train);
+			}
+
+			if (shunting) {
+				// A shunting train owns a private path, so the depot bookkeeping below would use the wrong
+				// coordinates: it must not decide on spawning, removal, deduplication or block occupancy.
+				hasShuntTrain = true;
+				continue;
 			}
 
 			if (train.closeToDepot(train.spacing * trainCars)) {
@@ -608,7 +616,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			}
 		}
 
-		if (trainCars > 0 && (trains.isEmpty() || spawnTrain && (unlimitedTrains || trains.size() <= maxTrains))) {
+		if (trainCars > 0 && (trains.isEmpty() || !hasShuntTrain && spawnTrain && (unlimitedTrains || trains.size() <= maxTrains))) {
 			final TrainServer train = new TrainServer(unlimitedTrains || maxTrains > 0 ? new Random().nextLong() : id, id, railLength, trainId, baseTrainType, trainCars, path, distances, repeatIndex1, repeatIndex2, accelerationConstant, decelerationConstant, timeSegments, isManual, maxManualSpeed, dwellTime);
 			train.enablePredictiveBraking = enablePredictiveBraking;
 			train.enableDelayedAcceleration = enableDelayedAcceleration;
@@ -635,6 +643,22 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 	public boolean getIsManual() {
 		return isManual;
+	}
+
+	public boolean getShuntMode() {
+		return shuntMode;
+	}
+
+	public void setShuntMode(boolean shuntMode, Consumer<FriendlyByteBuf> sendPacket) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(id);
+		packet.writeUtf(transportMode.toString());
+		packet.writeUtf(KEY_SHUNT_MODE);
+		packet.writeBoolean(shuntMode);
+		if (sendPacket != null) {
+			sendPacket.accept(packet);
+		}
+		this.shuntMode = shuntMode;
 	}
 
 	public int getMaxManualSpeed() {
