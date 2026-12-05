@@ -27,6 +27,8 @@ public class StatusServletHandler extends HttpServlet {
 		features.addProperty("trains", true);
 		features.addProperty("trainStream", WebDashboardSettings.get().isTrainsStreamEnabled());
 		features.addProperty("trainStreamVersion", 1);
+		features.addProperty("dispatch", true);
+		features.addProperty("dispatchVersion", 1);
 
 		final JsonObject body = new JsonObject();
 		body.addProperty("version", Keys.MOD_VERSION);

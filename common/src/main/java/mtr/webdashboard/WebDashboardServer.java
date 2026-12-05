@@ -13,6 +13,7 @@ import mtr.webdashboard.servlet.RootIndexFilter;
 import mtr.webdashboard.servlet.SessionServletHandler;
 import mtr.webdashboard.servlet.StatusServletHandler;
 import mtr.webdashboard.servlet.TracksServletHandler;
+import mtr.webdashboard.servlet.TrainDispatchServletHandler;
 import mtr.webdashboard.servlet.TrainsServletHandler;
 import mtr.webdashboard.servlet.TrainsStreamServletHandler;
 import mtr.webdashboard.servlet.WebDashboardAsyncServlet;
@@ -101,6 +102,7 @@ public final class WebDashboardServer {
 		context.addServlet(new ServletHolder(new WebDashboardWriteServlet("depot", IPacket.PACKET_UPDATE_DEPOT)), "/api/depot/*");
 		context.addServlet(new ServletHolder(new WebDashboardWriteServlet("platform", IPacket.PACKET_UPDATE_PLATFORM)), "/api/platform/*");
 		context.addServlet(new ServletHolder(new WebDashboardWriteServlet("siding", IPacket.PACKET_UPDATE_SIDING)), "/api/siding/*");
+		context.addServlet(new ServletHolder(new TrainDispatchServletHandler()), TrainDispatchServletHandler.PATH);
 
 		context.addServlet(staticHolder, "/");
 		context.addFilter(new FilterHolder(new RootIndexFilter()), "/*", EnumSet.of(DispatcherType.REQUEST));
@@ -123,6 +125,7 @@ public final class WebDashboardServer {
 				+ ", /api/meta, /api/data, " + TracksServletHandler.PATH + ", " + TrainsServletHandler.PATH
 				+ ", " + TrainsStreamServletHandler.PATH
 				+ "; writing: PATCH /api/station/<id>, /api/route/<id>, /api/depot/<id>, /api/platform/<id>, /api/siding/<id>"
+				+ "; dispatch: POST /api/train/<id>"
 				+ "; everything else is served as a static file.");
 
 		try {

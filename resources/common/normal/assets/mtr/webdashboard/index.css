@@ -3179,6 +3179,16 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 	max-height: calc(100vh - 24px);
 	gap: 0;
 	padding: 14px 16px 12px;
+	/*
+	 * Opening the dispatch section makes the card taller. When that would run past the bottom of the
+	 * window the whole card glides up by exactly the overflow; `translate` composes with the open/close
+	 * `transform` instead of fighting it.
+	 */
+	translate: 0 var(--train-toast-shift, 0px);
+	transition:
+		opacity 180ms var(--ui-ease),
+		transform 180ms var(--ui-ease),
+		translate 260ms var(--ui-ease);
 }
 
 .train-toast__head {
@@ -3258,6 +3268,17 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 .train-toast[data-status="idle"] .train-toast__chip {
 	background: var(--ui-surface-input);
 	color: var(--ui-muted);
+}
+
+.train-toast[data-status="emergency-braking"] .train-toast__chip,
+.train-toast[data-status="emergency-hold"] .train-toast__chip {
+	background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+	color: var(--ui-danger);
+}
+
+.train-toast[data-status="held"] .train-toast__chip {
+	background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+	color: var(--ui-warning);
 }
 
 .train-toast__run {
@@ -3425,12 +3446,310 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 	overflow-wrap: anywhere;
 }
 
-.train-toast__action {
-	width: 100%;
+.train-toast__actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	margin-top: 12px;
 	flex: 0 0 auto;
-	/* One step above the ghost default: at 8% the pill disappears into the card in light mode. */
-	background-color: var(--ui-accent-soft);
+}
+
+/*
+ * The track action keeps the small-button shape used everywhere else: a rounded rectangle sitting at its
+ * content width, not a capsule stretched across the whole card.
+ */
+.train-toast__action {
+	width: auto;
+	min-width: 0;
+	margin-top: 0;
+	flex: 0 0 auto;
+	border-radius: 8px;
+}
+
+/* The dispatch toggle opens a section, so it stays quieter than the action next to it. */
+.train-toast__dispatch-toggle {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	margin-left: auto;
+	min-height: 32px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--ui-surface-input);
+	color: var(--ui-text-2);
+	font: inherit;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color var(--ui-fast) var(--ui-ease),
+		color var(--ui-fast) var(--ui-ease);
+}
+
+.train-toast__dispatch-toggle:hover {
+	background: var(--ui-line);
+	color: var(--ui-text);
+}
+
+.train-toast__dispatch-toggle[aria-expanded="true"] {
+	background: var(--ui-accent-softer);
+	color: var(--ui-accent-text);
+}
+
+.train-toast__dispatch-toggle:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.train-toast__chevron {
+	width: 12px;
+	height: 12px;
+	flex: 0 0 12px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform 220ms var(--ui-ease);
+}
+
+.train-toast__dispatch-toggle[aria-expanded="true"] .train-toast__chevron {
+	transform: rotate(180deg);
+}
+
+/*
+ * The section opens by height: the body is clipped while the row animates, then released so the hold
+ * control's "no" shake is not cut off at the card edge.
+ */
+.train-toast__dispatch {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	flex: 0 0 auto;
+	transition:
+		grid-template-rows 300ms var(--ui-ease),
+		opacity 200ms var(--ui-ease);
+}
+
+.train-toast__dispatch[data-open="true"] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+.train-toast__dispatch.is-instant {
+	transition: none;
+}
+
+.train-toast__dispatch-inner {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.train-toast__dispatch[data-open="true"][data-settled="true"] .train-toast__dispatch-inner {
+	overflow: visible;
+}
+
+.train-toast__dispatch-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	/* The gap lives inside the row so the section's height is exactly what the shift calculation measures. */
+	padding-top: 10px;
+}
+
+/*
+ * Hold to confirm. The fill sweeps in from the left and the label flips colour exactly at its edge, so the
+ * gesture is the confirmation: a tap does nothing and there is no second dialog to dismiss. Letting go
+ * early springs the fill back and shakes the control "no"; a completed hold collapses into a check and
+ * then expands into whichever action is available next. It uses the reserved status hues rather than a
+ * second accent: danger while stopping, success while a resume is available.
+ */
+@property --train-hold {
+	syntax: "<number>";
+	/* Inherited for the same reason as --stop-hold: the fill and the inverted label are children. */
+	inherits: true;
+	initial-value: 0;
+}
+
+.train-hold {
+	--hold-hue: var(--ui-danger);
+	position: relative;
+	appearance: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
+	width: 100%;
+	min-height: 40px;
+	padding: 0;
+	border: 0;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--hold-hue) 12%, transparent);
+	color: var(--hold-hue);
+	font: inherit;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	overflow: hidden;
+	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	will-change: width, transform;
+	transition:
+		background-color 200ms var(--ui-ease),
+		color 200ms var(--ui-ease);
+}
+
+.train-hold[data-mode="resume"] {
+	--hold-hue: var(--ui-success);
+}
+
+.train-hold:hover:not(:disabled):not([data-state="done"]) {
+	background: color-mix(in srgb, var(--hold-hue) 18%, transparent);
+}
+
+/* The confirmation beat owns the whole surface: solid success, with the check drawn on top of it. */
+.train-hold[data-state="done"] {
+	background: var(--ui-success);
+	color: var(--ui-accent-ink);
+}
+
+.train-hold:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.train-hold[data-state="pending"] {
+	cursor: progress;
+}
+
+.train-hold:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.train-hold__fill {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: calc(var(--train-hold, 0) * 100%);
+	border-radius: inherit;
+	/* A square leading edge reads as a progress fill; rounded corners made it look like a second pill. */
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+	background: var(--hold-hue);
+	pointer-events: none;
+}
+
+.train-hold__face {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 0 14px;
+	white-space: nowrap;
+	pointer-events: none;
+	transition: opacity 180ms var(--ui-ease), filter 180ms var(--ui-ease);
+}
+
+/* The label only turns to on-status ink where the fill has already reached. */
+.train-hold__face--top {
+	color: var(--ui-accent-ink);
+	clip-path: inset(0 calc((1 - var(--train-hold, 0)) * 100%) 0 0);
+}
+
+.train-hold__text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.train-hold[data-state="done"] .train-hold__face {
+	opacity: 0;
+	filter: blur(4px);
+}
+
+/*
+ * Coming back from the check the control is still a narrow square for a moment; letting the label fade in
+ * immediately would show it clipped by the shrinking edge.
+ */
+.train-hold[data-state="idle"] .train-hold__face {
+	transition-delay: 160ms;
+}
+
+.train-hold[data-state="done"] .train-hold__fill {
+	opacity: 0;
+	transition: opacity 120ms var(--ui-ease);
+}
+
+.train-hold__icon {
+	width: 10px;
+	height: 10px;
+	flex: 0 0 10px;
+	border-radius: 2px;
+	background: currentColor;
+}
+
+.train-hold[data-mode="resume"] .train-hold__icon {
+	border-radius: 0;
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.train-hold__check {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 20px;
+	height: 20px;
+	margin: -10px 0 0 -10px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 120ms var(--ui-ease);
+}
+
+.train-hold__check path {
+	stroke-dasharray: 20;
+	stroke-dashoffset: 20;
+}
+
+.train-hold[data-state="done"] .train-hold__check {
+	opacity: 1;
+	transition: opacity 100ms var(--ui-ease) 120ms;
+}
+
+.train-hold[data-state="done"] .train-hold__check path {
+	stroke-dashoffset: 0;
+	transition: stroke-dashoffset 450ms cubic-bezier(0.65, 0, 0.35, 1) 160ms;
+}
+
+.train-toast__dispatch-hint {
+	margin: 0;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	text-align: center;
+}
+
+#train-toast-dispatch-row dd[data-tone="alert"] {
+	color: var(--ui-danger);
+}
+
+#train-toast-dispatch-row dd[data-tone="warning"] {
+	color: var(--ui-warning);
 }
 
 /* A near-white route colour would disappear on the light glass, exactly like the list swatches. */
@@ -3460,6 +3779,12 @@ body[data-theme="light"] .train-toast__mark {
 	opacity: 0;
 	transform: translate(-50%, -6px);
 	transition: opacity 200ms var(--ui-ease), transform 200ms var(--ui-ease);
+}
+
+.train-banner[data-tone="error"] {
+	border-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
+	background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-card));
+	color: var(--ui-danger);
 }
 
 .train-banner.is-visible {
@@ -4480,6 +4805,11 @@ body.is-dragging-stop {
 	.stop__delete {
 		opacity: 0.6;
 	}
+
+	/* A hold target is easy to miss on glass; give the thumb a full 44px. */
+	.train-hold {
+		min-height: 44px;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4494,6 +4824,17 @@ body.is-dragging-stop {
 	.stops__option.is-added,
 	.stops__option-plus {
 		animation: none !important;
+		transition: none !important;
+	}
+
+	/* The fill still has to show progress; only the decorative motion stops. */
+	.train-toast,
+	.train-toast__dispatch,
+	.train-toast__chevron,
+	.train-hold__face,
+	.train-hold__fill,
+	.train-hold__check,
+	.train-hold__check path {
 		transition: none !important;
 	}
 }

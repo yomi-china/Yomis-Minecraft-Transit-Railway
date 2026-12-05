@@ -11,6 +11,7 @@ import mtr.client.ClientData;
 import mtr.client.IDrawing;
 import mtr.client.NetworkAudioPlayer;
 import mtr.client.ShuntClient;
+import mtr.client.TrainDispatchClient;
 import mtr.data.Depot;
 import mtr.data.EnumHelper;
 import mtr.data.LiftClient;
@@ -20,7 +21,11 @@ import mtr.data.RailwayData;
 import mtr.data.SerializedDataBase;
 import mtr.data.Siding;
 import mtr.data.Train;
+import mtr.data.TrainDispatchState;
 import mtr.data.TransportMode;
+import mtr.dispatch.TrainDispatchAction;
+import mtr.dispatch.TrainDispatchProtocol;
+import mtr.dispatch.TrainDispatchStatus;
 import mtr.mappings.RegistryUtilities;
 import mtr.mappings.Text;
 import mtr.mappings.UtilitiesClient;
@@ -454,6 +459,95 @@ public class PacketTrainDataGuiClient extends PacketTrainDataBase {
 		packet.writeInt(requestId);
 		packet.writeByte(option);
 		RegistryClient.sendToServer(PACKET_SHUNT_SELECT, packet);
+	}
+
+	/**
+	 * Sends a hold/release intent. The server decides whether it is allowed and returns the current
+	 * revision through {@code PACKET_TRAIN_DISPATCH_RESULT}.
+	 *
+	 * @return the request id, useful for correlating the result in a future in-game UI
+	 */
+	public static long sendTrainHoldC2S(long trainId, boolean hold, long expectedRevision) {
+		final long requestId = TrainDispatchClient.nextRequestId();
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeByte(TrainDispatchProtocol.VERSION);
+		packet.writeLong(requestId);
+		packet.writeLong(trainId);
+		packet.writeBoolean(hold);
+		packet.writeLong(expectedRevision);
+		RegistryClient.sendToServer(PACKET_TRAIN_HOLD, packet);
+		return requestId;
+	}
+
+	/**
+	 * Sends an emergency-stop or resume intent.
+	 *
+	 * @return the request id, or 0 when the action is not a dispatch-packet action
+	 */
+	public static long sendTrainDispatchC2S(long trainId, TrainDispatchAction action, long expectedRevision) {
+		final byte actionId = TrainDispatchProtocol.actionToByte(action);
+		if (actionId == 0) {
+			return 0;
+		}
+		final long requestId = TrainDispatchClient.nextRequestId();
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeByte(TrainDispatchProtocol.VERSION);
+		packet.writeLong(requestId);
+		packet.writeLong(trainId);
+		packet.writeByte(actionId);
+		packet.writeLong(expectedRevision);
+		RegistryClient.sendToServer(PACKET_TRAIN_DISPATCH, packet);
+		return requestId;
+	}
+
+	public static void receiveTrainDispatchResultS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
+		try {
+			final byte version = packet.readByte();
+			final long requestId = packet.readLong();
+			final long trainId = packet.readLong();
+			final int status = packet.readUnsignedByte();
+			final long revision = packet.readLong();
+			final int phase = packet.readUnsignedByte();
+			final boolean hold = packet.readBoolean();
+			final long atMillis = packet.readLong();
+			if (version != TrainDispatchProtocol.VERSION) {
+				return;
+			}
+			minecraftClient.execute(() -> TrainDispatchClient.onResult(requestId, TrainDispatchProtocol.statusFromByte(status), trainId, revision,
+					TrainDispatchProtocol.phaseFromByte(phase), hold, atMillis));
+		} catch (Exception e) {
+			System.out.println("[MTR-Dispatch] Could not read a dispatch result: " + e);
+		}
+	}
+
+	public static void receiveTrainDispatchStateS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
+		try {
+			final byte version = packet.readByte();
+			if (version != TrainDispatchProtocol.VERSION) {
+				return;
+			}
+			final int count = packet.readInt();
+			if (count < 0 || count > 4096) {
+				return;
+			}
+			final List<TrainDispatchClient.Snapshot> snapshots = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) {
+				snapshots.add(new TrainDispatchClient.Snapshot(
+						packet.readLong(),
+						packet.readLong(),
+						TrainDispatchProtocol.phaseFromByte(packet.readUnsignedByte()),
+						packet.readBoolean(),
+						packet.readBoolean(),
+						packet.readBoolean(),
+						packet.readBoolean(),
+						packet.readDouble(),
+						packet.readInt()
+				));
+			}
+			minecraftClient.execute(() -> TrainDispatchClient.onSnapshot(snapshots));
+		} catch (Exception e) {
+			System.out.println("[MTR-Dispatch] Could not read a dispatch state snapshot: " + e);
+		}
 	}
 
 	public static void receiveShuntJunctionS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {

@@ -15,8 +15,8 @@
  *    re-place itself instead of growing past the bottom of the map.
  */
 
-import { f, t } from './i18n.js?v=109';
-import { formatName } from './lists.js?v=109';
+import { f, t } from './i18n.js?v=111';
+import { formatName } from './lists.js?v=111';
 import {
 	MAX_ADC_SECONDS,
 	MAX_DESTINATION_LENGTH,
@@ -31,7 +31,7 @@ import {
 	removeStopAt,
 	sanitizeStopSeconds,
 	stopCount
-} from './stops.js?v=109';
+} from './stops.js?v=111';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAG_THRESHOLD_PX = 3;

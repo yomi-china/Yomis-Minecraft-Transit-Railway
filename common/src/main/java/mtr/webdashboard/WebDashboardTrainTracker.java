@@ -252,6 +252,8 @@ public final class WebDashboardTrainTracker {
 		final boolean manual;
 		final long sidingId;
 		final long routeId;
+		final long dispatchRevision;
+		final boolean shunting;
 
 		CheapState(TrainServer train) {
 			railProgress = train.getRailProgress();
@@ -263,6 +265,8 @@ public final class WebDashboardTrainTracker {
 			manual = train.isCurrentlyManual();
 			sidingId = train.sidingId;
 			routeId = train.getRouteId();
+			dispatchRevision = train.getDispatchState().getRevision();
+			shunting = train.isShunting();
 		}
 
 		boolean matches(TrainServer train) {
@@ -274,7 +278,9 @@ public final class WebDashboardTrainTracker {
 					&& onRoute == train.getIsOnRoute()
 					&& manual == train.isCurrentlyManual()
 					&& sidingId == train.sidingId
-					&& routeId == train.getRouteId();
+					&& routeId == train.getRouteId()
+					&& dispatchRevision == train.getDispatchState().getRevision()
+					&& shunting == train.isShunting();
 		}
 	}
 }

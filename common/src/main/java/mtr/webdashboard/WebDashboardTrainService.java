@@ -5,6 +5,7 @@ import mtr.data.Depot;
 import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.Siding;
+import mtr.data.TrainDispatchState;
 import mtr.data.TrainServer;
 import mtr.path.PathData;
 import net.minecraft.server.MinecraftServer;
@@ -173,6 +174,11 @@ public final class WebDashboardTrainService {
 				train.isCurrentlyManual(),
 				train.isReversed(),
 				heading,
+				train.getDispatchState().getPhase(),
+				train.getDispatchState().isHold(),
+				train.getDispatchState().getRevision(),
+				train.getDispatchState().getUpdatedBy(),
+				train.isShunting(),
 				centers);
 	}
 
@@ -265,6 +271,23 @@ public final class WebDashboardTrainService {
 		builder.append(",\"onRoute\":").append(train.onRoute());
 		builder.append(",\"manual\":").append(train.manual());
 		builder.append(",\"reversed\":").append(train.reversed());
+		if (train.emergency() != null && train.emergency() != TrainDispatchState.Phase.NONE) {
+			builder.append(",\"emergency\":\"").append(train.emergency().json()).append('"');
+		}
+		if (train.hold()) {
+			builder.append(",\"hold\":true");
+		}
+		if (train.dispatchRevision() != 0) {
+			builder.append(",\"dispatchRevision\":").append(train.dispatchRevision());
+		}
+		if ((train.emergency() != null && train.emergency() != TrainDispatchState.Phase.NONE || train.hold())
+				&& train.dispatchBy() != null && !train.dispatchBy().isEmpty()) {
+			builder.append(",\"dispatchBy\":");
+			appendJsonString(builder, train.dispatchBy());
+		}
+		if (train.shunting()) {
+			builder.append(",\"shunting\":true");
+		}
 		builder.append(",\"heading\":");
 		appendCoordinate(builder, train.heading(), 3);
 		builder.append(",\"centers\":[");
@@ -285,6 +308,39 @@ public final class WebDashboardTrainService {
 		} else {
 			builder.append('"').append(id).append('"');
 		}
+	}
+
+	/** Player names are normally plain, but the frame must stay valid JSON even for a custom name. */
+	private static void appendJsonString(StringBuilder builder, String value) {
+		builder.append('"');
+		for (int i = 0; i < value.length(); i++) {
+			final char character = value.charAt(i);
+			switch (character) {
+				case '"':
+					builder.append("\\\"");
+					break;
+				case '\\':
+					builder.append("\\\\");
+					break;
+				case '\n':
+					builder.append("\\n");
+					break;
+				case '\r':
+					builder.append("\\r");
+					break;
+				case '\t':
+					builder.append("\\t");
+					break;
+				default:
+					if (character < 0x20) {
+						builder.append(String.format("\\u%04x", (int) character));
+					} else {
+						builder.append(character);
+					}
+					break;
+			}
+		}
+		builder.append('"');
 	}
 
 	private static void appendCoordinate(StringBuilder builder, double value, int decimals) {

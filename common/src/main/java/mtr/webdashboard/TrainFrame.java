@@ -1,5 +1,7 @@
 package mtr.webdashboard;
 
+import mtr.data.TrainDispatchState;
+
 /**
  * Immutable per-train snapshot consumed by the dashboard. Written on the game thread and read by the
  * HTTP/stream threads, so every field is final and the array is never handed out for mutation.
@@ -21,6 +23,11 @@ public record TrainFrame(
 		boolean manual,
 		boolean reversed,
 		double heading,
+		TrainDispatchState.Phase emergency,
+		boolean hold,
+		long dispatchRevision,
+		String dispatchBy,
+		boolean shunting,
 		double[] centers) {
 
 	public enum StopKind {

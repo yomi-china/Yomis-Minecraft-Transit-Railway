@@ -35,6 +35,7 @@ public class TrainServer extends Train {
 	private Map<Long, Map<BlockPos, TrainDelay>> trainDelays = new HashMap<>();
 	private long routeId;
 	private int manualCoolDown;
+	private boolean forceDispatchSync;
 
 	public ShuntSession shuntSession;
 
@@ -125,6 +126,12 @@ public class TrainServer extends Train {
 	protected boolean openDoors() {
 		if (nextStoppingIndex < path.size() && path.get(nextStoppingIndex).stopWithoutOpeningDoors) {
 			return false;
+		}
+		if (dispatchState.isDoorClosePending()) {
+			return false;
+		}
+		if (isDoorHoldOpen()) {
+			return true;
 		}
 		if (isCurrentlyManual) {
 			return doorTarget;
@@ -339,12 +346,17 @@ public class TrainServer extends Train {
 		final boolean oldIsCurrentlyManual = isCurrentlyManual;
 		final boolean oldStopped = speed == 0;
 		final boolean oldDoorOpen = doorTarget;
+		final long oldDispatchRevision = dispatchState.getRevision();
+		final boolean dispatchControlling = dispatchState.getPhase() != TrainDispatchState.Phase.NONE;
+		final boolean forceSync = forceDispatchSync;
+		forceDispatchSync = false;
 
 		simulateTrain(world, ticksElapsed, depot);
 
 		if (isShunting()) {
 			// Shunting trains keep a private path; route schedules and the manual timeout must not touch it.
-			return oldPassengerCount > ridingEntities.size() || oldStoppingIndex != nextStoppingIndex || oldIsCurrentlyManual != isCurrentlyManual || oldStopped && speed != 0 || oldDoorOpen != doorTarget;
+			return oldPassengerCount > ridingEntities.size() || oldStoppingIndex != nextStoppingIndex || oldIsCurrentlyManual != isCurrentlyManual || oldStopped && speed != 0 || oldDoorOpen != doorTarget
+					|| forceSync || oldDispatchRevision != dispatchState.getRevision();
 		}
 
 		final int nextDepartureTicks = isOnRoute ? 0 : depot.getNextDepartureMillis();
@@ -432,44 +444,168 @@ public class TrainServer extends Train {
 			}
 		}
 
-		if (isManualAllowed) {
-			if (isOnRoute) {
-				if (manualCoolDown >= manualToAutomaticTime * 10) {
-					if (isCurrentlyManual && !isManualBrakingToReversal) {
-						if (nextStoppingIndex < path.size() && railProgress > distances.get(nextStoppingIndex) && !path.get(nextStoppingIndex).isOppositeRail(path.get(Math.min(nextStoppingIndex + 1, path.size() - 1)))) {
-							int newIndex = -1;
-							for (int i = nextStoppingIndex + 1; i < path.size(); i++) {
-								if (distances.get(i) > railProgress && (path.get(i).dwellTime > 0 || i == path.size() - 1 || (i < path.size() - 1 && path.get(i).isOppositeRail(path.get(i + 1))))) {
-									newIndex = i;
-									break;
+		if (!dispatchControlling) {
+			if (isManualAllowed) {
+				if (isOnRoute) {
+					if (manualCoolDown >= manualToAutomaticTime * 10) {
+						if (isCurrentlyManual && !isManualBrakingToReversal) {
+							if (nextStoppingIndex < path.size() && railProgress > distances.get(nextStoppingIndex) && !path.get(nextStoppingIndex).isOppositeRail(path.get(Math.min(nextStoppingIndex + 1, path.size() - 1)))) {
+								int newIndex = -1;
+								for (int i = nextStoppingIndex + 1; i < path.size(); i++) {
+									if (distances.get(i) > railProgress && (path.get(i).dwellTime > 0 || i == path.size() - 1 || (i < path.size() - 1 && path.get(i).isOppositeRail(path.get(i + 1))))) {
+										newIndex = i;
+										break;
+									}
 								}
+								if (newIndex >= 0) {
+									nextStoppingIndex = newIndex;
+									elapsedDwellTicks = 0;
+									doorTarget = false;
+								}
+							} else {
+								final int dwellTicks = nextStoppingIndex >= path.size() ? 0 : path.get(nextStoppingIndex).dwellTime * 10;
+								elapsedDwellTicks = doorTarget ? dwellTicks / 2F : dwellTicks;
 							}
-							if (newIndex >= 0) {
-								nextStoppingIndex = newIndex;
-								elapsedDwellTicks = 0;
-								doorTarget = false;
-							}
-						} else {
-							final int dwellTicks = nextStoppingIndex >= path.size() ? 0 : path.get(nextStoppingIndex).dwellTime * 10;
-							elapsedDwellTicks = doorTarget ? dwellTicks / 2F : dwellTicks;
 						}
-					}
-					if (!isManualBrakingToReversal) {
-						isCurrentlyManual = false;
+						if (!isManualBrakingToReversal) {
+							isCurrentlyManual = false;
+						}
+					} else {
+						manualCoolDown++;
+						isCurrentlyManual = true;
 					}
 				} else {
-					manualCoolDown++;
+					manualCoolDown = 0;
 					isCurrentlyManual = true;
 				}
 			} else {
-				manualCoolDown = 0;
-				isCurrentlyManual = true;
+				isCurrentlyManual = false;
 			}
-		} else {
-			isCurrentlyManual = false;
 		}
 
-		return oldPassengerCount > ridingEntities.size() || oldStoppingIndex != nextStoppingIndex || oldIsCurrentlyManual != isCurrentlyManual || oldStopped && speed != 0 || oldDoorOpen != doorTarget;
+		return oldPassengerCount > ridingEntities.size() || oldStoppingIndex != nextStoppingIndex || oldIsCurrentlyManual != isCurrentlyManual || oldStopped && speed != 0 || oldDoorOpen != doorTarget
+				|| forceSync || oldDispatchRevision != dispatchState.getRevision();
+	}
+
+	public boolean isDispatchControlling() {
+		return dispatchState.getPhase() != TrainDispatchState.Phase.NONE;
+	}
+
+	public boolean isDispatchLocked() {
+		return dispatchState.getPhase() != TrainDispatchState.Phase.NONE || dispatchState.isHold();
+	}
+
+	/**
+	 * Enters the emergency state. Idempotent; returns false when the train was already under emergency.
+	 * The next scheduled stop is deliberately not used as a hard stopping point: the 150% braking rate
+	 * may make the train overshoot it, and {@link #simulateDispatch} then skips the missed stop.
+	 */
+	public boolean applyEmergencyStop(String by) {
+		if (dispatchState.getPhase() != TrainDispatchState.Phase.NONE) {
+			return false;
+		}
+
+		final boolean atStop = isAtScheduledStop();
+		dispatchState.setPhase(speed > DISPATCH_STOP_EPSILON ? TrainDispatchState.Phase.BRAKING : TrainDispatchState.Phase.HOLDING);
+		dispatchState.setEmergencyDoorOpen(atStop && doorTarget);
+		dispatchState.setDoorClosePending(false);
+		dispatchState.setPathLimit(computeDispatchPathLimit());
+		dispatchState.setEntryNextStopIndex(nextStoppingIndex >= 0 && nextStoppingIndex < path.size() && nextStoppingIndex < distances.size() ? nextStoppingIndex : -1);
+		dispatchState.bumpRevision(by, System.currentTimeMillis());
+		requestDispatchSync();
+		return true;
+	}
+
+	/**
+	 * Clears the emergency state. A dispatcher hold survives, and with it the door mode captured when
+	 * the emergency was entered. Without a hold, an open door keeps the train at the platform until
+	 * the door has actually reached zero.
+	 */
+	public boolean applyResume(String by) {
+		if (dispatchState.getPhase() == TrainDispatchState.Phase.NONE) {
+			return false;
+		}
+
+		final boolean doorsOpen = doorTarget || doorValue > DISPATCH_STOP_EPSILON;
+		final boolean holdRemains = dispatchState.isHold();
+		if (holdRemains) {
+			dispatchState.setHoldDoorOpen(dispatchState.isEmergencyDoorOpen());
+			dispatchState.setDoorClosePending(false);
+		} else {
+			dispatchState.setDoorClosePending(doorsOpen && speed <= DISPATCH_STOP_EPSILON);
+		}
+
+		dispatchState.setPhase(TrainDispatchState.Phase.NONE);
+		dispatchState.setEmergencyDoorOpen(false);
+		dispatchState.setPathLimit(Double.MAX_VALUE);
+		dispatchState.setEntryNextStopIndex(-1);
+
+		if (speed <= DISPATCH_STOP_EPSILON) {
+			speed = 0;
+			elapsedDwellTicks = getTotalDwellTicks() + getAdcTimeTicks() + 1;
+			doorTarget = false;
+		}
+		manualNotch = N;
+
+		dispatchState.bumpRevision(by, System.currentTimeMillis());
+		requestDispatchSync();
+		return true;
+	}
+
+	public boolean applyHold(String by) {
+		if (dispatchState.isHold()) {
+			return false;
+		}
+		dispatchState.setHold(true);
+		dispatchState.setHoldDoorOpen(isAtScheduledStop() && doorTarget);
+		dispatchState.bumpRevision(by, System.currentTimeMillis());
+		requestDispatchSync();
+		return true;
+	}
+
+	public boolean applyReleaseHold(String by) {
+		if (!dispatchState.isHold()) {
+			return false;
+		}
+
+		final boolean emergency = dispatchState.getPhase() != TrainDispatchState.Phase.NONE;
+		final boolean doorsOpen = doorTarget || doorValue > DISPATCH_STOP_EPSILON;
+		dispatchState.setHold(false);
+		dispatchState.setHoldDoorOpen(false);
+
+		if (!emergency && speed <= DISPATCH_STOP_EPSILON) {
+			doorTarget = false;
+			elapsedDwellTicks = getTotalDwellTicks() + getAdcTimeTicks() + 1;
+			dispatchState.setDoorClosePending(doorsOpen);
+			manualNotch = N;
+		}
+
+		dispatchState.bumpRevision(by, System.currentTimeMillis());
+		requestDispatchSync();
+		return true;
+	}
+
+	public void notifyRiders(Level world, String translationKey, String by) {
+		if (world == null || ridingEntities.isEmpty()) {
+			return;
+		}
+		for (final UUID uuid : ridingEntities) {
+			final Player player = world.getPlayerByUUID(uuid);
+			if (player != null) {
+				player.displayClientMessage(Component.translatable(translationKey, by), false);
+			}
+		}
+	}
+
+	private void requestDispatchSync() {
+		forceDispatchSync = true;
+	}
+
+	private double computeDispatchPathLimit() {
+		if (distances == null || distances.isEmpty()) {
+			return railProgress;
+		}
+		return Math.max(railProgress, distances.get(distances.size() - 1));
 	}
 
 	public void writeTrainPositions(List<Map<UUID, Long>> trainPositions, SignalBlocks signalBlocks) {

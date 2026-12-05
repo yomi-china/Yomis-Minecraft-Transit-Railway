@@ -1,8 +1,8 @@
-import { createColorPicker } from './colorpicker.js?v=109';
-import { createSelect } from './select.js?v=109';
-import { isFieldVisible } from './editor.js?v=109';
-import { t } from './i18n.js?v=109';
-import { mountStops } from './stopsview.js?v=109';
+import { createColorPicker } from './colorpicker.js?v=111';
+import { createSelect } from './select.js?v=111';
+import { isFieldVisible } from './editor.js?v=111';
+import { t } from './i18n.js?v=111';
+import { mountStops } from './stopsview.js?v=111';
 
 const FAILURE_STATUS_KEYS = {
 	editor_offline: 'editEditorOffline',

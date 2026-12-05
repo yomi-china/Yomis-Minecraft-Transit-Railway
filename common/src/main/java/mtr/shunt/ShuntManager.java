@@ -131,6 +131,11 @@ public class ShuntManager {
 	}
 
 	private ShuntReason canEnter(TrainServer train, ServerPlayer player, Siding siding) {
+		if (train.isDispatchLocked()) {
+			// A remotely held or emergency-stopped train must not be pulled into a shunting session:
+			// the two state machines would both try to own its speed and doors.
+			return ShuntReason.DENIED_DISPATCH_LOCK;
+		}
 		if (!siding.getShuntMode()) {
 			return ShuntReason.DENIED_SHUNT_DISABLED;
 		}

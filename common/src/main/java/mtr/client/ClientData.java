@@ -189,6 +189,7 @@ public final class ClientData {
 			final TrainClient existingTrain = getTrainById(newTrain.id);
 			if (existingTrain == null) {
 				TRAINS.add(newTrain);
+				TrainDispatchClient.attach(newTrain);
 			} else {
 				existingTrain.copyFromTrain(newTrain);
 			}

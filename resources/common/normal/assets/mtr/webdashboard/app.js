@@ -1,23 +1,23 @@
-import { t, f, applyTranslations } from './i18n.js?v=109';
-import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=109';
-import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld } from './api.js?v=109';
-import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=109';
-import * as views from './views.js?v=109';
-import * as map from './map.js?v=109';
-import * as tracks from './tracks.js?v=109';
-import * as trains from './trains.js?v=109';
-import * as trainToast from './train-toast.js?v=109';
-import * as popover from './popover.js?v=109';
-import { CHILD_KINDS, contextFor } from './editor.js?v=109';
-import { hasOriginCorner } from './areafit.js?v=109';
-import * as welcome from './welcome.js?v=109';
-import { initSettings } from './settings.js?v=109';
-import { initStatistics } from './stats.js?v=109';
-import * as overlayToast from './overlay-toast.js?v=109';
-import { getTrainSettings, setTrainSetting } from './train-settings.js?v=109';
-import { createSearchBox } from './searchbox.js?v=109';
-import './theme.js?v=109';
-import './fx.js?v=109';
+import { t, f, applyTranslations } from './i18n.js?v=111';
+import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=111';
+import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld, trainAction } from './api.js?v=111';
+import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=111';
+import * as views from './views.js?v=111';
+import * as map from './map.js?v=111';
+import * as tracks from './tracks.js?v=111';
+import * as trains from './trains.js?v=111';
+import * as trainToast from './train-toast.js?v=111';
+import * as popover from './popover.js?v=111';
+import { CHILD_KINDS, contextFor } from './editor.js?v=111';
+import { hasOriginCorner } from './areafit.js?v=111';
+import * as welcome from './welcome.js?v=111';
+import { initSettings } from './settings.js?v=111';
+import { initStatistics } from './stats.js?v=111';
+import * as overlayToast from './overlay-toast.js?v=111';
+import { getTrainSettings, setTrainSetting } from './train-settings.js?v=111';
+import { createSearchBox } from './searchbox.js?v=111';
+import './theme.js?v=111';
+import './fx.js?v=111';
 
 const EDITABLE_KINDS = new Set(['station', 'route', 'depot']);
 
@@ -111,6 +111,7 @@ function setServiceMeta(status) {
 	tracks.setAvailable(authenticated && features.tracks === true);
 	trains.setAvailable(canSeeLive);
 	trains.setStreamAvailable(canSeeLive && features.trainStream === true && features.trainStreamVersion === 1);
+	trainToast.setDispatchAvailable(authenticated && features.dispatch === true && features.dispatchVersion === 1);
 	overlayToast.setTrainsAvailable(canSeeLive);
 	if (!elements.meta) {
 		return;
@@ -125,6 +126,62 @@ function setServiceMeta(status) {
 	if (elements.lanWarning) {
 		elements.lanWarning.hidden = !status.lanAccess;
 	}
+}
+
+function dispatchErrorKey(error) {
+	const code = error && error.body && typeof error.body.error === 'string' ? error.body.error : null;
+	switch (code) {
+		case 'train_shunting':
+			return 'trainDispatchErrorShunting';
+		case 'train_off_route':
+			return 'trainDispatchErrorOffRoute';
+		case 'train_manual':
+			return 'trainDispatchErrorManual';
+		case 'stale_state':
+			return 'trainDispatchErrorStale';
+		case 'train_not_found':
+		case 'world_not_found':
+			return 'trainDispatchErrorNotFound';
+		case 'not_permitted':
+		case 'not_authenticated':
+			return 'trainDispatchErrorDenied';
+		case 'web_editor_offline':
+			return 'trainDispatchErrorOffline';
+		case 'no_server':
+			return 'trainDispatchErrorUnavailable';
+		case 'rate_limited':
+			return 'trainDispatchErrorRateLimited';
+		default:
+			break;
+	}
+	if (error && error.kind === DataErrorKind.RATE_LIMITED) {
+		return 'trainDispatchErrorRateLimited';
+	}
+	if (error && error.kind === DataErrorKind.NOT_FOUND) {
+		return 'trainDispatchErrorNotFound';
+	}
+	if (error && error.kind === DataErrorKind.EDITOR_OFFLINE) {
+		return 'trainDispatchErrorOffline';
+	}
+	if (error && error.kind === DataErrorKind.FORBIDDEN) {
+		return 'trainDispatchErrorDenied';
+	}
+	if (error && error.kind === DataErrorKind.AUTH) {
+		return 'trainDispatchErrorDenied';
+	}
+	if (error && error.kind === DataErrorKind.CONFLICT) {
+		return 'trainDispatchErrorStale';
+	}
+	if (error && error.kind === DataErrorKind.NO_SERVER) {
+		return 'trainDispatchErrorUnavailable';
+	}
+	if (error && error.kind === DataErrorKind.TIMEOUT) {
+		return 'trainDispatchErrorTimeout';
+	}
+	if (error && error.kind === DataErrorKind.UNREACHABLE) {
+		return 'trainDispatchErrorUnavailable';
+	}
+	return 'trainDispatchErrorFailed';
 }
 
 async function refreshServiceMeta() {
@@ -299,6 +356,7 @@ function renderReadOnly() {
 	trains.setAvailable(false);
 	trains.setStreamAvailable(false);
 	overlayToast.setTrainsAvailable(false);
+	trainToast.setCanEdit(false);
 	trainToast.hide();
 	setStatus('readonly', 'statusReadOnly');
 	setView('readonly');
@@ -341,6 +399,7 @@ async function showDashboard(session) {
 	setStatus('ready', 'statusReady');
 	canEdit = Boolean(session.canEdit);
 	views.setCanEdit(canEdit);
+	trainToast.setCanEdit(canEdit);
 	setView('dashboard');
 	exposeDiagnostics(session);
 	initMap();
@@ -466,6 +525,26 @@ function initMap() {
 	trainToast.init({
 		onTrack: id => trains.track(id),
 		onStop: () => trains.stopTracking(),
+		onDispatch: async (id, action, expectedRevision) => {
+			if (!state.world) {
+				return { ok: false, message: t('trainDispatchErrorUnavailable') };
+			}
+			try {
+				const result = await trainAction(id, action, {
+					world: state.world.dimension,
+					expectedRevision
+				});
+				return {
+					ok: true,
+					changed: Boolean(result && result.changed),
+					revision: Number(result && result.revision) || 0,
+					phase: result && result.phase ? result.phase : 'none',
+					hold: Boolean(result && result.hold)
+				};
+			} catch (error) {
+				return { ok: false, message: t(dispatchErrorKey(error)) };
+			}
+		},
 		onClose: () => {
 			trains.stopTracking();
 			trains.clearSelection();

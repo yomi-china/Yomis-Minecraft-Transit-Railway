@@ -1,6 +1,6 @@
-import { f, t } from './i18n.js?v=109';
-import { MODE_ALL, MODES, countForMode } from './lists.js?v=109';
-import { getTrainSettings } from './train-settings.js?v=109';
+import { f, t } from './i18n.js?v=111';
+import { MODE_ALL, MODES, countForMode } from './lists.js?v=111';
+import { getTrainSettings } from './train-settings.js?v=111';
 
 const el = {
 	body: document.body,

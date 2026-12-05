@@ -23,16 +23,24 @@ import mtr.data.Siding;
 import mtr.data.SignalBlocks;
 import mtr.data.Station;
 import mtr.data.TicketSystem;
+import mtr.data.TrainDispatchState;
 import mtr.data.TransportMode;
+import mtr.dispatch.TrainDispatchAction;
+import mtr.dispatch.TrainDispatchProtocol;
+import mtr.dispatch.TrainDispatchResult;
+import mtr.dispatch.TrainDispatchService;
+import mtr.dispatch.TrainDispatchStatus;
 import mtr.mappings.BlockEntityMapper;
 import mtr.mappings.Utilities;
 import mtr.shunt.ShuntJunction;
 import mtr.shunt.ShuntOption;
+import mtr.webdashboard.WebDashboardPermissions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -518,6 +526,88 @@ public class PacketTrainDataGuiServer extends PacketTrainDataBase {
 			final boolean pressingBrake = packet.readBoolean();
 			final boolean pressingDoors = packet.readBoolean();
 			minecraftServer.execute(() -> railwayData.railwayDataDriveTrainModule.drive(player, pressingAccelerate, pressingBrake, pressingDoors));
+		}
+	}
+
+	public static void receiveTrainHoldC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
+		try {
+			final byte version = packet.readByte();
+			final long requestId = packet.readLong();
+			final long trainId = packet.readLong();
+			final boolean hold = packet.readBoolean();
+			final long expectedRevision = packet.readLong();
+
+			if (version != TrainDispatchProtocol.VERSION) {
+				sendDispatchResult(player, requestId, new TrainDispatchResult(TrainDispatchStatus.PROTOCOL_MISMATCH, trainId, 0,
+						TrainDispatchState.Phase.NONE, false, false, "", 0, "Unsupported dispatch protocol"));
+				return;
+			}
+
+			minecraftServer.execute(() -> {
+				final ServerLevel level = (ServerLevel) player.level();
+				if (!WebDashboardPermissions.canEdit(player)) {
+					sendDispatchResult(player, requestId, new TrainDispatchResult(TrainDispatchStatus.NOT_PERMITTED, trainId, 0,
+							TrainDispatchState.Phase.NONE, false, false, "", 0, "No dispatch permission"));
+					return;
+				}
+				final TrainDispatchAction action = hold ? TrainDispatchAction.HOLD : TrainDispatchAction.RELEASE_HOLD;
+				final TrainDispatchResult result = TrainDispatchService.execute(player, level, trainId, action, expectedRevision, Long.toString(requestId), false);
+				sendDispatchResult(player, requestId, result);
+			});
+		} catch (Exception e) {
+			System.out.println("[MTR-Dispatch] Could not read a train-hold request: " + e);
+		}
+	}
+
+	public static void receiveTrainDispatchC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
+		try {
+			final byte version = packet.readByte();
+			final long requestId = packet.readLong();
+			final long trainId = packet.readLong();
+			final int actionId = packet.readUnsignedByte();
+			final long expectedRevision = packet.readLong();
+
+			if (version != TrainDispatchProtocol.VERSION) {
+				sendDispatchResult(player, requestId, new TrainDispatchResult(TrainDispatchStatus.PROTOCOL_MISMATCH, trainId, 0,
+						TrainDispatchState.Phase.NONE, false, false, "", 0, "Unsupported dispatch protocol"));
+				return;
+			}
+			final TrainDispatchAction action = TrainDispatchProtocol.actionFromByte(actionId);
+			if (action == null) {
+				sendDispatchResult(player, requestId, new TrainDispatchResult(TrainDispatchStatus.INVALID_ACTION, trainId, 0,
+						TrainDispatchState.Phase.NONE, false, false, "", 0, "Unknown dispatch action"));
+				return;
+			}
+
+			minecraftServer.execute(() -> {
+				final ServerLevel level = (ServerLevel) player.level();
+				if (!WebDashboardPermissions.canEdit(player)) {
+					sendDispatchResult(player, requestId, new TrainDispatchResult(TrainDispatchStatus.NOT_PERMITTED, trainId, 0,
+							TrainDispatchState.Phase.NONE, false, false, "", 0, "No dispatch permission"));
+					return;
+				}
+				final TrainDispatchResult result = TrainDispatchService.execute(player, level, trainId, action, expectedRevision, Long.toString(requestId), false);
+				sendDispatchResult(player, requestId, result);
+			});
+		} catch (Exception e) {
+			System.out.println("[MTR-Dispatch] Could not read a dispatch request: " + e);
+		}
+	}
+
+	private static void sendDispatchResult(ServerPlayer player, long requestId, TrainDispatchResult result) {
+		try {
+			final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+			packet.writeByte(TrainDispatchProtocol.VERSION);
+			packet.writeLong(requestId);
+			packet.writeLong(result.trainId());
+			packet.writeByte(TrainDispatchProtocol.statusToByte(result.status()));
+			packet.writeLong(result.revision());
+			packet.writeByte(TrainDispatchProtocol.phaseToByte(result.phase()));
+			packet.writeBoolean(result.hold());
+			packet.writeLong(result.atMillis());
+			Registry.sendToPlayer(player, PACKET_TRAIN_DISPATCH_RESULT, packet);
+		} catch (Exception e) {
+			System.out.println("[MTR-Dispatch] Could not send a dispatch result: " + e);
 		}
 	}
 

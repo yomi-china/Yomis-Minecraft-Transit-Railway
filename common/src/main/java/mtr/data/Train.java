@@ -49,6 +49,15 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 	protected int manualNotch;
 	protected boolean useLegacyManualNotch = true;
 
+	/**
+	 * Runtime dispatch state shared by the server simulation and the client prediction. It is never
+	 * serialized; see {@link TrainDispatchState} for the threading contract.
+	 */
+	protected final TrainDispatchState dispatchState = new TrainDispatchState();
+
+	protected static final float DISPATCH_STOP_EPSILON = 0.001F;
+	protected static final double DISPATCH_STOP_DISTANCE_EPSILON = 0.05;
+
 	private int doorScanCarIndex;
 	private int doorScanSide;
 
@@ -627,6 +636,21 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return speed;
 	}
 
+	public final TrainDispatchState getDispatchState() {
+		return dispatchState;
+	}
+
+	/**
+	 * Applies a full server snapshot on the client. Snapshots are authoritative and already ordered,
+	 * so no revision comparison is done here.
+	 */
+	public final void applyDispatchSnapshot(TrainDispatchState.Phase phase, boolean hold, boolean emergencyDoorOpen,
+											boolean holdDoorOpen, boolean doorClosePending, double pathLimit,
+											int entryNextStopIndex, long revision, long updatedAtMillis, String updatedBy) {
+		dispatchState.applySnapshot(phase, hold, emergencyDoorOpen, holdDoorOpen, doorClosePending, pathLimit,
+				entryNextStopIndex, revision, updatedAtMillis, updatedBy);
+	}
+
 	public final float getDoorValue() {
 		return doorValue;
 	}
@@ -740,7 +764,14 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		}
 
 		try {
+			if (path == null || path.isEmpty() || distances == null || distances.size() != path.size()) {
+				return;
+			}
 			if (nextStoppingIndex >= path.size()) {
+				return;
+			}
+			if (dispatchState.getPhase() != TrainDispatchState.Phase.NONE) {
+				simulateDispatch(world, ticksElapsed);
 				return;
 			}
 
@@ -816,10 +847,19 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 								heldTicks += ticksElapsed;
 							}
 
+							if (isDepartureBlocked()) {
+								if (!world.isClientSide() && !railBlocked) {
+									heldTicks += ticksElapsed;
+								}
+								if (elapsedDwellTicks > totalDwellTicks + adcTimeTicks) {
+									elapsedDwellTicks = totalDwellTicks + adcTimeTicks;
+								}
+							}
+
 							tempDoorOpen = openDoors();
 						}
 
-						if (!world.isClientSide() && (isCurrentlyManual || elapsedDwellTicks >= totalDwellTicks + adcTimeTicks) && !railBlocked && (!isCurrentlyManual || manualNotch > 0)) {
+						if (!world.isClientSide() && (isCurrentlyManual || elapsedDwellTicks >= totalDwellTicks + adcTimeTicks) && !railBlocked && (!isCurrentlyManual || manualNotch > 0) && !isDepartureBlocked()) {
 							startUp(world, trainCars, spacing, isOppositeRail);
 						}
 					}
@@ -993,6 +1033,9 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 
 			doorTarget = tempDoorOpen;
 			doorValue = tempDoorValue;
+			if (doorValue <= DISPATCH_STOP_EPSILON) {
+				dispatchState.setDoorClosePending(false);
+			}
 			if (doorTarget || doorValue != 0) {
 				manualNotch = -2;
 			}
@@ -1004,49 +1047,168 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 				railProgress = Double.isFinite(railProgress) ? Mth.clamp(railProgress, 0, shuntTail) : 0;
 			}
 
-			if (!path.isEmpty()) {
-				final Vec3[] positions;
-				if (cachedPositions != null && cachedPositions.length == trainCars + 1 && ticksElapsed == 0) {
-					positions = cachedPositions;
-				} else {
-					final Vec3[] newPositions = new Vec3[trainCars + 1];
-					for (int i = 0; i <= trainCars; i++) {
-						newPositions[i] = getRoutePosition(reversed ? trainCars - i : i, spacing);
-					}
-					cachedPositions = newPositions;
-					positions = newPositions;
-				}
-
-				if (handlePositions(world, positions, ticksElapsed)) {
-					final double[] prevX = {0};
-					final double[] prevY = {0};
-					final double[] prevZ = {0};
-					final float[] prevYaw = {0};
-					final float[] prevPitch = {0};
-
-					for (int i = 0; i < trainCars; i++) {
-						final int ridingCar = i;
-						calculateCar(world, positions, i, totalDwellTicks, (x, y, z, yaw, pitch, realSpacing, doorLeftOpen, doorRightOpen) -> {
-							simulateCar(
-									world, ridingCar, ticksElapsed,
-									x, y, z,
-									yaw, pitch,
-									prevX[0], prevY[0], prevZ[0],
-									prevYaw[0], prevPitch[0],
-									doorLeftOpen, doorRightOpen, realSpacing
-							);
-							prevX[0] = x;
-							prevY[0] = y;
-							prevZ[0] = z;
-							prevYaw[0] = yaw;
-							prevPitch[0] = pitch;
-						});
-					}
-				}
-			}
+			publishCarPositions(world, ticksElapsed, totalDwellTicks);
 		} catch (Exception e) {
 			reportSimulationError(world, e);
 		}
+	}
+
+	/**
+	 * Publishes the car positions, mounted riders, door scans and block interactions. Shared by the
+	 * normal simulation and the dispatch simulation so both paths remain visually and physically
+	 * identical.
+	 */
+	private void publishCarPositions(Level world, float ticksElapsed, int totalDwellTicks) {
+		if (path.isEmpty()) {
+			return;
+		}
+
+		final Vec3[] positions;
+		if (cachedPositions != null && cachedPositions.length == trainCars + 1 && ticksElapsed == 0) {
+			positions = cachedPositions;
+		} else {
+			final Vec3[] newPositions = new Vec3[trainCars + 1];
+			for (int i = 0; i <= trainCars; i++) {
+				newPositions[i] = getRoutePosition(reversed ? trainCars - i : i, spacing);
+			}
+			cachedPositions = newPositions;
+			positions = newPositions;
+		}
+
+		if (handlePositions(world, positions, ticksElapsed)) {
+			final double[] prevX = {0};
+			final double[] prevY = {0};
+			final double[] prevZ = {0};
+			final float[] prevYaw = {0};
+			final float[] prevPitch = {0};
+
+			for (int i = 0; i < trainCars; i++) {
+				final int ridingCar = i;
+				calculateCar(world, positions, i, totalDwellTicks, (x, y, z, yaw, pitch, realSpacing, doorLeftOpen, doorRightOpen) -> {
+					simulateCar(
+							world, ridingCar, ticksElapsed,
+							x, y, z,
+							yaw, pitch,
+							prevX[0], prevY[0], prevZ[0],
+							prevYaw[0], prevPitch[0],
+							doorLeftOpen, doorRightOpen, realSpacing
+					);
+					prevX[0] = x;
+					prevY[0] = y;
+					prevZ[0] = z;
+					prevYaw[0] = yaw;
+					prevPitch[0] = pitch;
+				});
+			}
+		}
+	}
+
+	/**
+	 * Dispatch-owned movement. The 150% rate is exactly {@code 1.5 * decelerationConstant}; the next
+	 * scheduled stop is not a hard clamp, so a train that cannot stop in time naturally overshoots it.
+	 * The only hard boundary is the end of the path, which keeps the car positions inside the rail
+	 * data.
+	 */
+	private void simulateDispatch(Level world, float ticksElapsed) {
+		final int totalDwellTicks = getTotalDwellTicks();
+
+		if (ticksElapsed > 0) {
+			if (dispatchState.getPhase() == TrainDispatchState.Phase.BRAKING) {
+				speed = Math.max(0, speed - 1.5F * decelerationConstant * ticksElapsed);
+				if (speed > 0) {
+					railProgress += speed * ticksElapsed;
+					final double pathLimit = getDispatchPathLimit();
+					if (railProgress >= pathLimit) {
+						railProgress = pathLimit;
+						speed = 0;
+					}
+				} else {
+					speed = 0;
+				}
+
+				doorTarget = false;
+				manualNotch = speed > 0 ? EB : B2;
+				if (speed <= 0) {
+					advancePastMissedStop();
+					dispatchState.enterHolding(dispatchState.getUpdatedBy(), System.currentTimeMillis());
+					doorTarget = dispatchState.isEmergencyDoorOpen();
+					if (!world.isClientSide()) {
+						System.out.println("[MTR-Dispatch] train " + id + " emergency braking completed; holding");
+					}
+				}
+			} else {
+				speed = 0;
+				doorTarget = dispatchState.isEmergencyDoorOpen();
+				manualNotch = B2;
+			}
+
+			if (!world.isClientSide()) {
+				heldTicks += ticksElapsed;
+			}
+			doorValue = Mth.clamp(doorValue + ticksElapsed * (doorTarget ? 1 : -1) / DOOR_MOVE_TIME, 0, 1);
+			if (doorTarget || doorValue != 0) {
+				manualNotch = -2;
+			}
+		}
+
+		publishCarPositions(world, ticksElapsed, totalDwellTicks);
+	}
+
+	private double getDispatchPathLimit() {
+		if (distances == null || distances.isEmpty()) {
+			return railProgress;
+		}
+		final double pathEnd = distances.get(distances.size() - 1);
+		double limit = dispatchState.getPathLimit();
+		if (!Double.isFinite(limit) || limit > pathEnd) {
+			limit = pathEnd;
+		}
+		return Math.max(railProgress, limit);
+	}
+
+	/**
+	 * A 150% stop can overshoot the stop it was aiming for. When that happened, the missed stop must be
+	 * skipped so a resumed train does not open its doors there; the next scheduled stop (or the path
+	 * end) becomes the target.
+	 */
+	private void advancePastMissedStop() {
+		final int entryIndex = dispatchState.getEntryNextStopIndex();
+		if (entryIndex < 0 || entryIndex >= path.size() || entryIndex >= distances.size()) {
+			return;
+		}
+		if (railProgress <= distances.get(entryIndex) + 0.001) {
+			return;
+		}
+
+		int nextIndex = entryIndex + 1;
+		while (nextIndex < path.size() - 1 && path.get(nextIndex).dwellTime <= 0) {
+			nextIndex++;
+		}
+		nextStoppingIndex = Math.min(nextIndex, path.size() - 1);
+	}
+
+	public final boolean isAtScheduledStop() {
+		if (speed > DISPATCH_STOP_EPSILON || path == null || distances == null) {
+			return false;
+		}
+		if (nextStoppingIndex < 0 || nextStoppingIndex >= path.size() || nextStoppingIndex >= distances.size()) {
+			return false;
+		}
+		return Math.abs(railProgress - distances.get(nextStoppingIndex)) <= DISPATCH_STOP_DISTANCE_EPSILON;
+	}
+
+	protected final boolean isHoldAtStop() {
+		return dispatchState.getPhase() == TrainDispatchState.Phase.NONE
+				&& dispatchState.isHold()
+				&& isAtScheduledStop();
+	}
+
+	protected final boolean isDepartureBlocked() {
+		return isHoldAtStop() || dispatchState.isDoorClosePending() && doorValue > DISPATCH_STOP_EPSILON;
+	}
+
+	protected final boolean isDoorHoldOpen() {
+		return isHoldAtStop() && dispatchState.isHoldDoorOpen();
 	}
 
 	private String lastSimulationError = "";
@@ -1117,13 +1279,14 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		doorTarget = false;
 		doorValue = 0;
 		nextPlatformIndex = nextStoppingIndex;
+		dispatchState.setDoorClosePending(false);
 		// The wait is over: from here on the train moves again, and the schedule anchors itself on the
 		// current moment, so the measured hold must not be carried into the next leg.
 		heldTicks = 0;
 	}
 
 	protected boolean openDoors() {
-		return doorTarget;
+		return !dispatchState.isDoorClosePending() && (isDoorHoldOpen() || doorTarget);
 	}
 
 	protected float getModelZOffset() {

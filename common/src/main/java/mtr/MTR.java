@@ -6,6 +6,7 @@ import mtr.data.Depot;
 import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.Station;
+import mtr.dispatch.TrainDispatchService;
 import mtr.mappings.BlockEntityMapper;
 import mtr.mappings.RegistryUtilities;
 import mtr.packet.IPacket;
@@ -461,6 +462,8 @@ public class MTR implements IPacket {
 		Registry.registerNetworkReceiver(PACKET_UPDATE_LIFT_PASSENGER_POSITION, PacketTrainDataGuiServer::receiveUpdateLiftPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_UPDATE_ENTITY_SEAT_POSITION, PacketTrainDataGuiServer::receiveUpdateEntitySeatPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_DRIVE_TRAIN, PacketTrainDataGuiServer::receiveDriveTrainC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_HOLD, PacketTrainDataGuiServer::receiveTrainHoldC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_DISPATCH, PacketTrainDataGuiServer::receiveTrainDispatchC2S);
 		Registry.registerNetworkReceiver(PACKET_SHUNT_ACTION, PacketTrainDataGuiServer::receiveShuntActionC2S);
 		Registry.registerNetworkReceiver(PACKET_SHUNT_SELECT, PacketTrainDataGuiServer::receiveShuntSelectC2S);
 		Registry.registerNetworkReceiver(PACKET_PRESS_LIFT_BUTTON, PacketTrainDataGuiServer::receivePressLiftButtonC2S);
@@ -475,6 +478,7 @@ public class MTR implements IPacket {
 					railwayData.simulateTrains();
 				}
 			});
+			TrainDispatchService.tick(minecraftServer);
 
 			gameTick++;
 
@@ -492,7 +496,9 @@ public class MTR implements IPacket {
 			if (railwayData != null) {
 				railwayData.onPlayerJoin(player);
 			}
+			TrainDispatchService.sendSnapshotTo(player);
 		});
+		Registry.registerServerStoppingEvent(minecraftServer -> TrainDispatchService.reset());
 		Registry.registerPlayerQuitEvent(player -> {
 			final RailwayData railwayData = RailwayData.getInstance(player.level());
 			if (railwayData != null) {

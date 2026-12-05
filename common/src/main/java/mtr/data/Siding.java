@@ -573,12 +573,14 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				drivingSettingsChanged = true;
 			}
 
-			if (train.isCurrentlyManual() && railwayDataDriveTrainModule.drive(train)) {
+			if (!train.isDispatchControlling() && train.isCurrentlyManual() && railwayDataDriveTrainModule.drive(train)) {
 				trainsToSync.add(train);
 			}
 
 			final boolean shunting = train.isShunting();
-			ShuntManager.tickTrain(world, train, rails, trainsToSync);
+			if (!train.isDispatchControlling()) {
+				ShuntManager.tickTrain(world, train, rails, trainsToSync);
+			}
 			if (train.isShuntRemoveRequested()) {
 				trainsToRemove.add(train);
 			}

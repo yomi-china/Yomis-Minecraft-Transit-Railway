@@ -16,6 +16,8 @@ export const DataErrorKind = {
 	INVALID_FIELD: 'invalid_field',
 	PAYLOAD_TOO_LARGE: 'payload_too_large',
 	BAD_REQUEST: 'bad_request',
+	CONFLICT: 'conflict',
+	RATE_LIMITED: 'rate_limited',
 	UNREACHABLE: 'unreachable',
 	ABORTED: 'aborted',
 	TIMEOUT: 'timeout',
@@ -77,7 +79,16 @@ async function fetchJson(path, init) {
 	if (response.status === 503) {
 		throw new DataFailure(DataErrorKind.NO_SERVER, 'HTTP 503', errorBody);
 	}
-	if (response.status === 404 && errorBody && errorBody.error === 'not_found') {
+	if (response.status === 429) {
+		throw new DataFailure(DataErrorKind.RATE_LIMITED, 'HTTP 429', errorBody);
+	}
+	if (response.status === 409) {
+		throw new DataFailure(DataErrorKind.CONFLICT, 'HTTP 409', errorBody);
+	}
+	if (response.status === 504) {
+		throw new DataFailure(DataErrorKind.TIMEOUT, 'HTTP 504', errorBody);
+	}
+	if (response.status === 404 && errorBody && (errorBody.error === 'not_found' || errorBody.error === 'train_not_found' || errorBody.error === 'world_not_found')) {
 		throw new DataFailure(DataErrorKind.NOT_FOUND, 'HTTP 404', errorBody);
 	}
 	if (response.status === 400 && errorBody && (errorBody.error === 'invalid_field' || errorBody.error === 'unsupported_field')) {
@@ -118,6 +129,33 @@ export async function patch(kind, id, fields) {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(fields)
+	});
+}
+
+/**
+ * Server-authoritative train dispatch action.
+ *
+ * @param {string} id published train id
+ * @param {'emergency_stop'|'resume'|'hold'|'release_hold'} action
+ * @param {{world: string, expectedRevision?: number, requestId?: string}} options
+ * @returns {Promise<{ok: boolean, changed?: boolean, revision?: number, phase?: string, hold?: boolean}>}
+ * @throws {DataFailure}
+ */
+export async function trainAction(id, action, options) {
+	const body = {
+		world: options.world,
+		action
+	};
+	if (options.expectedRevision != null && options.expectedRevision !== 0) {
+		body.expectedRevision = options.expectedRevision;
+	}
+	if (options.requestId) {
+		body.requestId = options.requestId;
+	}
+	return await fetchJson('/api/train/' + encodeURIComponent(id), {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body)
 	});
 }
 

@@ -6,9 +6,9 @@
 	<meta name="color-scheme" content="light dark">
 	<meta name="robots" content="noindex">
 	<title>YMTR Web Dashboard</title>
-	<link rel="stylesheet" href="index.css?v=109">
-	<link rel="stylesheet" href="welcome.css?v=109">
-	<script type="module" src="app.js?v=109"></script>
+	<link rel="stylesheet" href="index.css?v=111">
+	<link rel="stylesheet" href="welcome.css?v=111">
+	<script type="module" src="app.js?v=111"></script>
 </head>
 <body data-view="checking" data-theme="dark">
 <script>
@@ -432,9 +432,36 @@
 		<div><dt data-i18n="trainOrigin">Origin</dt><dd id="train-toast-origin"></dd></div>
 		<div><dt data-i18n="trainDepot">Depot</dt><dd id="train-toast-depot"></dd></div>
 		<div><dt data-i18n="trainId">ID</dt><dd id="train-toast-id"></dd></div>
+		<div id="train-toast-dispatch-row" hidden><dt data-i18n="trainDispatch">Dispatch</dt><dd id="train-toast-dispatch"></dd></div>
 	</dl>
 
-	<button class="button button--ghost train-toast__action" id="train-toast-action" type="button">Track train</button>
+	<div class="train-toast__actions">
+		<button class="button button--filled button--small train-toast__action" id="train-toast-action" type="button">Track train</button>
+		<button class="train-toast__dispatch-toggle" id="train-toast-dispatch-toggle" type="button" aria-expanded="false" aria-controls="train-toast-dispatch-panel" hidden>
+			<span data-i18n="trainDispatchSection">Dispatch</span>
+			<svg class="train-toast__chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 6.25 8 9.75l3.5-3.5"/></svg>
+		</button>
+	</div>
+
+	<div class="train-toast__dispatch" id="train-toast-dispatch-panel" data-open="false" aria-hidden="true">
+		<div class="train-toast__dispatch-inner">
+			<div class="train-toast__dispatch-body" id="train-toast-dispatch-body">
+				<button class="train-hold" id="train-toast-emergency" type="button" data-mode="stop" data-state="idle" hidden>
+					<span class="train-hold__face">
+						<span class="train-hold__icon" aria-hidden="true"></span>
+						<span class="train-hold__text" id="train-toast-emergency-label"></span>
+					</span>
+					<span class="train-hold__fill" aria-hidden="true"></span>
+					<span class="train-hold__face train-hold__face--top" aria-hidden="true">
+						<span class="train-hold__icon"></span>
+						<span class="train-hold__text" id="train-toast-emergency-label-top"></span>
+					</span>
+					<svg class="train-hold__check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+				</button>
+				<p class="train-toast__dispatch-hint" id="train-toast-dispatch-hint"></p>
+			</div>
+		</div>
+	</div>
 </div>
 
 <div class="overlay-toast" id="overlay-toast" role="dialog" aria-modal="false" aria-labelledby="overlay-toast-title" hidden>
