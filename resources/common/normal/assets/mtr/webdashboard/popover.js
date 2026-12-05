@@ -1,8 +1,8 @@
-import { buildPayload, createForm, getDescriptor } from './editor.js?v=100';
-import { describeFailure, mountFields } from './formview.js?v=100';
-import { mount as mountChildren } from './children.js?v=100';
-import { placePopover } from './focus.js?v=100';
-import { t } from './i18n.js?v=100';
+import { buildPayload, createForm, getDescriptor } from './editor.js?v=109';
+import { describeFailure, mountFields } from './formview.js?v=109';
+import { mount as mountChildren } from './children.js?v=109';
+import { placePopover } from './focus.js?v=109';
+import { t } from './i18n.js?v=109';
 
 const BODY_PADDING = 20;
 const ARROW_SIZE = 20;
@@ -27,6 +27,7 @@ const el = {
 let session = null;
 let formView = null;
 let childrenView = null;
+let stopsView = null;
 let saving = false;
 let layoutFrame = 0;
 let layoutUntil = 0;
@@ -55,6 +56,11 @@ export function open(options) {
 		onClose: options.onClose,
 		onChildFocus: options.onChildFocus,
 		onLayoutChange: options.onLayoutChange,
+		canEdit: options.canEdit !== false,
+		onPickModeChange: options.onPickModeChange,
+		onStopFocus: options.onStopFocus,
+		onStopFlash: options.onStopFlash,
+		onStopsChange: options.onStopsChange,
 		// Where the keyboard was before the card took focus; closing puts it back.
 		returnFocus: document.activeElement && document.activeElement !== document.body
 			? document.activeElement
@@ -134,6 +140,14 @@ export function close(options) {
 	}
 
 	stopFollowingLayout();
+	if (stopsView) {
+		// Leaving a pick mode armed across a closed card would leave the map adding stops to nothing.
+		if (stopsView.isPicking()) {
+			stopsView.setPicking(false);
+		}
+		stopsView.destroy();
+		stopsView = null;
+	}
 	if (childrenView) {
 		childrenView.destroy();
 		childrenView = null;
@@ -320,8 +334,33 @@ function render() {
 			if (session && session.onRedrawArea) {
 				session.onRedrawArea();
 			}
+		},
+		canEdit: session.canEdit,
+		onLayoutChange: () => {
+			followLayout(LAYOUT_FOLLOW_MS);
+		},
+		onPickModeChange: picking => {
+			if (session && session.onPickModeChange) {
+				session.onPickModeChange(picking);
+			}
+		},
+		onStopFocus: id => {
+			if (session && session.onStopFocus) {
+				session.onStopFocus(id);
+			}
+		},
+		onStopFlash: id => {
+			if (session && session.onStopFlash) {
+				session.onStopFlash(id);
+			}
+		},
+		onStopsChange: list => {
+			if (session && session.onStopsChange) {
+				session.onStopsChange(list);
+			}
 		}
 	});
+	stopsView = formView.stops || null;
 
 	if (session.childKind) {
 		el.children.hidden = false;
@@ -516,6 +555,35 @@ function handleSaveFailure(error) {
 	setStatus(failure.status, 'error');
 	if (failure.log) {
 		console.error('[MTR-WebDashboard] save failed', error);
+	}
+}
+
+/**
+ * Adds a stop to the open card's table. Used by the map: clicking a platform while the card's pick mode is
+ * armed must append to the draft, not save immediately.
+ *
+ * @returns {boolean} whether the platform was accepted.
+ */
+export function addStop(platformId) {
+	return stopsView ? stopsView.addStop(platformId) : false;
+}
+
+/** @returns {boolean} whether the card is waiting for a platform to be clicked on the map. */
+export function isPicking() {
+	return Boolean(stopsView && stopsView.isPicking());
+}
+
+/** Leaves pick mode without closing the card, for Esc. */
+export function endPickMode() {
+	if (stopsView) {
+		stopsView.setPicking(false);
+	}
+}
+
+/** Tells the open card that the clicked platform belongs to a different transport mode. */
+export function warnPick() {
+	if (stopsView) {
+		stopsView.warnWrongMode();
 	}
 }
 

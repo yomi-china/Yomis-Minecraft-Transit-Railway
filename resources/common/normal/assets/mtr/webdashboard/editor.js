@@ -1,5 +1,6 @@
-import { f, t } from './i18n.js?v=100';
-import { hasOriginCorner, isValidCorner } from './areafit.js?v=100';
+import { f, t } from './i18n.js?v=109';
+import { hasOriginCorner, isValidCorner } from './areafit.js?v=109';
+import { MAX_STOPS, isCircularStops, stopsFromRoute, stopsPayload } from './stops.js?v=109';
 
 /** The longest name a packet can carry, matching the server's own limit. */
 export const MAX_NAME_LENGTH = 32767;
@@ -12,6 +13,9 @@ export const SAVED_RAIL_NAME_MAX_LENGTH = 10;
 
 /** Half-second steps, because the model stores dwell and adc times as whole half-seconds. */
 export const SAVED_RAIL_TIME_STEP = 0.5;
+
+/** The in-game route number field is 128 characters wide, and the server keeps that limit. */
+export const ROUTE_NUMBER_MAX_LENGTH = 128;
 
 /** `RailType` only needs the entries whose speed the game's manual-speed slider can pick. */
 const MANUAL_SPEED_LIMITS = [20, 40, 60, 80, 120, 160, 200, 300];
@@ -47,10 +51,36 @@ export const DESCRIPTORS = {
 	route: {
 		kind: 'route',
 		titleKey: 'editRouteTitle',
-		saveKey: 'editSave',
+		saveKey: 'editSaveRoute',
 		fields: [
 			{ key: 'name', type: 'text', labelKey: 'fieldName', maxLength: MAX_NAME_LENGTH },
-			{ key: 'color', type: 'color', labelKey: 'fieldColor' }
+			{ key: 'color', type: 'color', labelKey: 'fieldColor' },
+			{ key: 'stops', type: 'stops', labelKey: 'sectionStops' },
+			{
+				// The game only offers a direction when the route returns to where it started, so the field
+				// follows the stop table as it is edited rather than the version that was saved.
+				key: 'circularState', type: 'select', labelKey: 'fieldCircularState',
+				options: [
+					{ value: 'NONE', labelKey: 'circularNone' },
+					{ value: 'CLOCKWISE', labelKey: 'circularClockwise' },
+					{ value: 'ANTICLOCKWISE', labelKey: 'circularAnticlockwise' }
+				],
+				visible: (values, form) => isCircularStops(values.stops, form.lookup)
+			},
+			{
+				// Only rail and ferry routes have types; the other modes hide the field entirely.
+				key: 'routeType', type: 'select', labelKey: 'fieldRouteType',
+				optionsFor: form => routeTypeOptions(form),
+				visible: (values, form) => form.hasRouteTypeVariation
+			},
+			{ key: 'isLightRailRoute', type: 'boolean', labelKey: 'fieldHasRouteNumber' },
+			{
+				key: 'lightRailRouteNumber', type: 'text', labelKey: 'fieldRouteNumberValue',
+				maxLength: ROUTE_NUMBER_MAX_LENGTH,
+				visible: values => values.isLightRailRoute === true
+			},
+			{ key: 'isHidden', type: 'boolean', labelKey: 'fieldRouteHidden' },
+			{ key: 'disableNextStationAnnouncements', type: 'boolean', labelKey: 'fieldDisableAnnouncements' }
 		]
 	},
 	depot: {
@@ -144,17 +174,37 @@ export function getDescriptor(kind) {
 }
 
 /**
+ * The route type labels are per transport mode: a ferry's "light rail" type is a cruise, and its "high speed"
+ * type is a fast ferry. The game carries the same distinction in its own language keys.
+ *
+ * @returns {Array<{value: string, labelKey: string}>}
+ */
+function routeTypeOptions(form) {
+	const mode = form && typeof form.mode === 'string' ? form.mode : 'TRAIN';
+	return ['NORMAL', 'LIGHT_RAIL', 'HIGH_SPEED'].map(value => ({
+		value,
+		labelKey: 'routeType' + mode + '_' + value
+	}));
+}
+
+/**
  * @param {object|null} object   the edited object, for its transport mode.
  * @param {object|null} meta     the `/api/meta` payload.
- * @returns {{continuousMovement: boolean, accelerationUnit: number}}
+ * @returns {{continuousMovement: boolean, accelerationUnit: number, mode: string,
+ *            hasRouteTypeVariation: boolean, lookup: object|null}}
  */
 export function contextFor(object, meta) {
 	const modes = meta && Array.isArray(meta.transportModes) ? meta.transportModes : [];
-	const mode = object ? modes.find(candidate => candidate.id === object.transportMode) : null;
+	const modeId = object && typeof object.transportMode === 'string' ? object.transportMode : '';
+	const mode = modes.find(candidate => candidate.id === modeId);
 	const unit = Number(meta && meta.limits ? meta.limits.accelerationUnitConversion : NaN);
 	return normalizeContext({
-		continuousMovement: mode ? Boolean(mode.continuousMovement) : Boolean(object && object.transportMode === CONTINUOUS_FALLBACK_MODE),
-		accelerationUnit: unit
+		continuousMovement: mode ? Boolean(mode.continuousMovement) : Boolean(modeId === CONTINUOUS_FALLBACK_MODE),
+		accelerationUnit: unit,
+		mode: modeId,
+		hasRouteTypeVariation: mode
+			? Boolean(mode.hasRouteTypeVariation)
+			: modeId === 'TRAIN' || modeId === 'BOAT'
 	});
 }
 
@@ -163,7 +213,10 @@ function normalizeContext(context) {
 	const unit = Number(source.accelerationUnit);
 	return {
 		continuousMovement: Boolean(source.continuousMovement),
-		accelerationUnit: Number.isFinite(unit) && unit > 0 ? unit : 400
+		accelerationUnit: Number.isFinite(unit) && unit > 0 ? unit : 400,
+		mode: typeof source.mode === 'string' ? source.mode : '',
+		hasRouteTypeVariation: Boolean(source.hasRouteTypeVariation),
+		lookup: source.lookup || null
 	};
 }
 
@@ -176,7 +229,12 @@ export function isFieldVisible(field, form) {
 
 export function readFieldValue(field, object, form) {
 	if (!object) {
-		return field.type === 'corners' ? null : field.type === 'boolean' ? false : '';
+		return field.type === 'corners' ? null
+			: field.type === 'boolean' ? false
+				: field.type === 'stops' ? [] : '';
+	}
+	if (field.type === 'stops') {
+		return stopsFromRoute(object);
 	}
 	if (typeof field.read === 'function') {
 		return field.read(object, form);
@@ -223,6 +281,13 @@ export function createForm(kind, object, context) {
 	form.fields.forEach(field => {
 		form.values[field.key] = readFieldValue(field, object, form);
 	});
+	// Options can depend on the object (route types are per transport mode), so they are resolved after the
+	// values exist rather than being written into the shared descriptor.
+	form.fields.forEach(field => {
+		if (typeof field.optionsFor === 'function') {
+			field.options = field.optionsFor(form);
+		}
+	});
 	form.fields.forEach(field => {
 		if (field.type === 'select') {
 			const resolved = resolveSelect(field, form.values[field.key]);
@@ -262,7 +327,15 @@ function sameValue(a, b) {
 }
 
 export function markClean(form) {
-	form.initial = { ...form.values };
+	// A shallow copy would leave the baseline sharing an array with the live value, and the stop table is
+	// edited in place by its control - the form would then compare an array with itself and never look dirty.
+	form.initial = {};
+	Object.keys(form.values).forEach(key => {
+		const value = form.values[key];
+		form.initial[key] = Array.isArray(value)
+			? value.map(item => (item && typeof item === 'object' ? { ...item } : item))
+			: value;
+	});
 	return form;
 }
 
@@ -351,6 +424,15 @@ export function buildPayload(form) {
 					return;
 				}
 				fields[field.key] = { corner1: { x: value.corner1.x, z: value.corner1.z }, corner2: { x: value.corner2.x, z: value.corner2.z } };
+				return;
+			}
+			case 'stops': {
+				const stops = Array.isArray(value) ? value : [];
+				if (stops.length > MAX_STOPS) {
+					errors.push({ key: field.key, message: t('errorTooManyStops') });
+					return;
+				}
+				fields[field.key] = stopsPayload(stops);
 				return;
 			}
 			default:

@@ -14,6 +14,7 @@ export const DataErrorKind = {
 	EDITOR_OFFLINE: 'editor_offline',
 	NOT_FOUND: 'not_found',
 	INVALID_FIELD: 'invalid_field',
+	PAYLOAD_TOO_LARGE: 'payload_too_large',
 	BAD_REQUEST: 'bad_request',
 	UNREACHABLE: 'unreachable',
 	ABORTED: 'aborted',
@@ -81,6 +82,9 @@ async function fetchJson(path, init) {
 	}
 	if (response.status === 400 && errorBody && (errorBody.error === 'invalid_field' || errorBody.error === 'unsupported_field')) {
 		throw new DataFailure(DataErrorKind.INVALID_FIELD, errorBody.message || 'HTTP 400', errorBody);
+	}
+	if (response.status === 413) {
+		throw new DataFailure(DataErrorKind.PAYLOAD_TOO_LARGE, 'HTTP 413', errorBody);
 	}
 	if (!response.ok) {
 		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status, errorBody);

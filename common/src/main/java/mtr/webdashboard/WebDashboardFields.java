@@ -9,6 +9,7 @@ import mtr.data.Platform;
 import mtr.data.RailType;
 import mtr.data.RailwayData;
 import mtr.data.Route;
+import mtr.data.RouteType;
 import mtr.data.SavedRailBase;
 import mtr.data.Siding;
 import mtr.data.Station;
@@ -30,6 +31,8 @@ final class WebDashboardFields {
 	private static final List<String> NAME_COLOR_FIELDS = List.of("name", "color");
 	private static final List<String> AREA_FIELDS = List.of("name", "color", "corners");
 	private static final List<String> STATION_FIELDS = List.of("name", "color", "corners", "zone");
+	private static final List<String> ROUTE_FIELDS = List.of("name", "color", "routeType", "isLightRailRoute",
+			"lightRailRouteNumber", "isHidden", "disableNextStationAnnouncements", "circularState", "stops");
 	private static final List<String> PLATFORM_FIELDS = List.of("name", "dwellTimeSeconds", "adcTimeSeconds", "psdDisplayMode");
 	private static final List<String> SIDING_FIELDS = List.of("name", "dwellTimeSeconds", "unlimitedTrains", "maxTrains", "isManual",
 			"maxManualSpeed", "enablePredictiveBraking", "enableDelayedAcceleration", "accelerationMetersPerSecondSquared",
@@ -46,6 +49,11 @@ final class WebDashboardFields {
 	private static final int MAX_MANUAL_SPEED = RailType.DIAMOND.ordinal();
 	/** Only guards the int conversion; the setter resets anything outside its own range anyway. */
 	private static final double MAX_SECONDS_INPUT = 1_000_000;
+	/** A route this long is already far beyond anything the in-game editor can produce. */
+	private static final int MAX_STOPS = 1000;
+	/** The in-game route number and custom destination fields are 128 characters wide. */
+	private static final int MAX_ROUTE_NUMBER_LENGTH = 128;
+	private static final int MAX_STOP_DESTINATION_LENGTH = 128;
 
 	static boolean has(JsonObject body, String key) {
 		final JsonElement element = body.get(key);
@@ -117,6 +125,8 @@ final class WebDashboardFields {
 		switch (kind) {
 			case "station":
 				return STATION_FIELDS;
+			case "route":
+				return ROUTE_FIELDS;
 			case "depot":
 				return AREA_FIELDS;
 			case "platform":
@@ -160,6 +170,10 @@ final class WebDashboardFields {
 			applySiding(siding, body, sendPacket, warnings, changed);
 			return new Applied(changed, null);
 		}
+		if (object instanceof Route route) {
+			applyRoute(route, railwayData, body, sendPacket, warnings, changed);
+			return new Applied(changed, null);
+		}
 
 		applyNameColor(object, body, sendPacket, warnings, changed);
 
@@ -201,17 +215,7 @@ final class WebDashboardFields {
 		}
 
 		final String name = setName ? readString(body, "name") : object.name;
-		int color = object.color;
-		if (setColor) {
-			final int raw = readInt(body, "color");
-			if (raw < 0 || raw > 0xFFFFFF) {
-				final int clamped = Math.max(0, Math.min(0xFFFFFF, raw));
-				warnings.add("color was outside 0..16777215 and was clamped to " + clamped);
-				color = clamped;
-			} else {
-				color = raw;
-			}
-		}
+		final int color = setColor ? readColorValue(body, warnings) : object.color;
 		object.name = name;
 		object.color = color;
 		object.setNameColor(sendPacket);
@@ -221,6 +225,17 @@ final class WebDashboardFields {
 		if (setColor) {
 			changed.add("color");
 		}
+	}
+
+	/** @returns the colour in {@code body}, clamped into 24-bit RGB with a warning when it was out of range. */
+	private static int readColorValue(JsonObject body, List<String> warnings) throws FieldException {
+		final int raw = readInt(body, "color");
+		if (raw < 0 || raw > 0xFFFFFF) {
+			final int clamped = Math.max(0, Math.min(0xFFFFFF, raw));
+			warnings.add("color was outside 0..16777215 and was clamped to " + clamped);
+			return clamped;
+		}
+		return raw;
 	}
 
 	private static void applyPlatform(Platform platform, JsonObject body, Consumer<FriendlyByteBuf> sendPacket, List<String> warnings, List<String> changed) throws FieldException {
@@ -334,6 +349,220 @@ final class WebDashboardFields {
 		if (has(body, "decelerationMetersPerSecondSquared")) {
 			changed.add("decelerationMetersPerSecondSquared");
 		}
+	}
+
+	/**
+	 * Applies a route edit. A route is the only object whose fields are spread over three setters, because the
+	 * model groups them that way: name and colour, the "extra" route data, and the stop table. Only the packets
+	 * that a request actually needs are sent; {@code setExtraData} already carries the name and colour, so a
+	 * request that changes both still broadcasts once.
+	 */
+	private static void applyRoute(Route route, RailwayData railwayData, JsonObject body, Consumer<FriendlyByteBuf> sendPacket, List<String> warnings, List<String> changed) throws FieldException {
+		// Everything is read before the model is touched: a bad stop late in the array must not leave the name
+		// or colour half-applied in memory while the request itself is rejected.
+		final boolean setName = has(body, "name");
+		final boolean setColor = has(body, "color");
+		final String name = setName ? readString(body, "name") : route.name;
+		final int color = setColor ? readColorValue(body, warnings) : route.color;
+
+		final boolean setRouteType = has(body, "routeType");
+		RouteType routeType = setRouteType ? readEnum(body, "routeType", RouteType.class) : route.routeType;
+		// Only rail and ferry routes carry a type. Anything else is stored as NORMAL - what the in-game editor
+		// would have written - and the request is told instead of the value being kept silently.
+		if (setRouteType && !route.transportMode.hasRouteTypeVariation && routeType != RouteType.NORMAL) {
+			routeType = RouteType.NORMAL;
+			warnings.add("this transport mode has no route types, so the type was reset to NORMAL");
+		}
+
+		final boolean setLightRail = has(body, "isLightRailRoute");
+		final boolean lightRail = setLightRail ? readBoolean(body, "isLightRailRoute") : route.isLightRailRoute;
+
+		final boolean setRouteNumber = has(body, "lightRailRouteNumber");
+		final String currentRouteNumber = route.lightRailRouteNumber == null ? "" : route.lightRailRouteNumber;
+		final String routeNumber = setRouteNumber ? readString(body, "lightRailRouteNumber") : currentRouteNumber;
+		if (setRouteNumber && routeNumber.length() > MAX_ROUTE_NUMBER_LENGTH) {
+			throw new FieldException("lightRailRouteNumber", "longer than " + MAX_ROUTE_NUMBER_LENGTH + " characters");
+		}
+
+		final boolean setHidden = has(body, "isHidden");
+		final boolean hidden = setHidden ? readBoolean(body, "isHidden") : route.isHidden;
+		final boolean setAnnouncements = has(body, "disableNextStationAnnouncements");
+		final boolean disableAnnouncements = setAnnouncements ? readBoolean(body, "disableNextStationAnnouncements") : route.disableNextStationAnnouncements;
+		final boolean setCircular = has(body, "circularState");
+		Route.CircularState circularState = setCircular ? readEnum(body, "circularState", Route.CircularState.class) : route.circularState;
+
+		final boolean stopsPresent = has(body, "stops");
+		final List<Route.RoutePlatform> stops = stopsPresent ? readStops(body, route, railwayData, warnings) : null;
+
+		route.name = name;
+		route.color = color;
+		route.routeType = routeType;
+		route.isLightRailRoute = lightRail;
+		route.lightRailRouteNumber = routeNumber;
+		route.isHidden = hidden;
+		route.disableNextStationAnnouncements = disableAnnouncements;
+
+		if (stopsPresent) {
+			route.platformIds.clear();
+			route.platformIds.addAll(stops);
+			changed.add("stops");
+		}
+
+		// A circular direction only means something for a route that returns to where it started. The in-game
+		// route editor clears it in exactly this situation, so a stop edit must not leave a stale direction
+		// behind - that is why the rule also runs when only the stop table changed.
+		boolean clearedCircular = false;
+		if (circularState != Route.CircularState.NONE && !isCircular(route, railwayData)) {
+			circularState = Route.CircularState.NONE;
+			clearedCircular = true;
+			warnings.add("a route whose first and last stops are not in the same station cannot be circular, so its direction was cleared");
+		}
+		route.circularState = circularState;
+
+		boolean extraChanged = setRouteType || setLightRail || setRouteNumber || setHidden || setAnnouncements || setCircular || clearedCircular;
+		if (extraChanged) {
+			route.setExtraData(sendPacket);
+		} else if (setName || setColor) {
+			route.setNameColor(sendPacket);
+		}
+		if (stopsPresent) {
+			route.setPlatformIds(sendPacket);
+		}
+
+		if (setName) {
+			changed.add("name");
+		}
+		if (setColor) {
+			changed.add("color");
+		}
+		if (setRouteType) {
+			changed.add("routeType");
+		}
+		if (setLightRail) {
+			changed.add("isLightRailRoute");
+		}
+		if (setRouteNumber) {
+			changed.add("lightRailRouteNumber");
+		}
+		if (setHidden) {
+			changed.add("isHidden");
+		}
+		if (setAnnouncements) {
+			changed.add("disableNextStationAnnouncements");
+		}
+		if (setCircular || clearedCircular) {
+			changed.add("circularState");
+		}
+	}
+
+	/**
+	 * Reads the whole stop table. The order of the array is the stop order, so it is kept as sent rather than
+	 * sorted; a route may legitimately visit the same platform more than once.
+	 */
+	private static List<Route.RoutePlatform> readStops(JsonObject body, Route route, RailwayData railwayData, List<String> warnings) throws FieldException {
+		final JsonElement element = body.get("stops");
+		if (!element.isJsonArray()) {
+			throw new FieldException("stops", "expected an array of stops");
+		}
+
+		final JsonArray array = element.getAsJsonArray();
+		if (array.size() > MAX_STOPS) {
+			throw new FieldException("stops", "at most " + MAX_STOPS + " stops are accepted");
+		}
+
+		final List<Route.RoutePlatform> stops = new ArrayList<>(array.size());
+		for (int i = 0; i < array.size(); i++) {
+			final String field = "stops[" + i + "]";
+			final JsonElement entry = array.get(i);
+			if (!entry.isJsonObject()) {
+				throw new FieldException(field, "expected an object with a platformId");
+			}
+
+			final JsonObject stopJson = entry.getAsJsonObject();
+			final long platformId = readPlatformId(stopJson, field);
+			final Platform platform = railwayData.dataCache.platformIdMap.get(platformId);
+			if (platform == null) {
+				throw new FieldException(field + ".platformId", "no platform with that id exists in this world");
+			}
+			if (platform.transportMode != route.transportMode) {
+				throw new FieldException(field + ".platformId", "that platform belongs to " + platform.transportMode + ", not " + route.transportMode);
+			}
+
+			final Route.RoutePlatform stop = new Route.RoutePlatform(platformId);
+			if (has(stopJson, "customDestination")) {
+				stop.customDestination = readString(stopJson, "customDestination");
+				if (stop.customDestination.length() > MAX_STOP_DESTINATION_LENGTH) {
+					throw new FieldException(field + ".customDestination", "longer than " + MAX_STOP_DESTINATION_LENGTH + " characters");
+				}
+			}
+			if (has(stopJson, "stopWithoutOpeningDoors")) {
+				stop.stopWithoutOpeningDoors = readBoolean(stopJson, "stopWithoutOpeningDoors");
+			}
+			if (has(stopJson, "customDwellTime")) {
+				stop.customDwellTime = readBoolean(stopJson, "customDwellTime");
+			}
+			if (has(stopJson, "dwellTimeSeconds")) {
+				stop.dwellTime = readStopTime(stopJson, "dwellTimeSeconds", 1, SavedRailBase.MAX_DWELL_TIME, SavedRailBase.DEFAULT_DWELL_TIME, field, warnings);
+			}
+			if (has(stopJson, "customAdcTime")) {
+				stop.customAdcTime = readBoolean(stopJson, "customAdcTime");
+			}
+			if (has(stopJson, "adcTimeSeconds")) {
+				stop.adcTime = readStopTime(stopJson, "adcTimeSeconds", 0, SavedRailBase.MAX_ADC_TIME, 0, field, warnings);
+			}
+			stops.add(stop);
+		}
+		return stops;
+	}
+
+	/** @returns the stop time in half-seconds, or the game default when it is outside the model's range. */
+	private static int readStopTime(JsonObject stop, String key, int min, int max, int fallback, String field, List<String> warnings) throws FieldException {
+		final int halfSeconds = readHalfSeconds(stop, key);
+		if (halfSeconds < min || halfSeconds > max) {
+			warnings.add(field + " " + key + " was outside " + min / 2D + ".." + max / 2D + " seconds and was reset to " + fallback / 2D + " seconds");
+			return fallback;
+		}
+		return halfSeconds;
+	}
+
+	private static long readPlatformId(JsonObject stop, String field) throws FieldException {
+		final JsonElement element = stop.get("platformId");
+		if (element == null || element.isJsonNull()) {
+			throw new FieldException(field, "expected a platformId");
+		}
+		try {
+			if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
+				return element.getAsLong();
+			}
+			if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+				return Long.parseLong(element.getAsString());
+			}
+		} catch (NumberFormatException e) {
+			throw new FieldException(field + ".platformId", "expected a whole number as a string or a number");
+		}
+		throw new FieldException(field + ".platformId", "expected a whole number as a string or a number");
+	}
+
+	/** @returns whether the route starts and ends at platforms of the same station, the game's own test. */
+	private static boolean isCircular(Route route, RailwayData railwayData) {
+		if (route.platformIds.isEmpty()) {
+			return false;
+		}
+		final Station first = railwayData.dataCache.platformIdToStation.get(route.platformIds.get(0).platformId);
+		final Station last = railwayData.dataCache.platformIdToStation.get(route.platformIds.get(route.platformIds.size() - 1).platformId);
+		return first != null && last != null && first.id == last.id;
+	}
+
+	private static <T extends Enum<T>> T readEnum(JsonObject body, String key, Class<T> type) throws FieldException {
+		final String raw = readString(body, key);
+		final List<String> names = new ArrayList<>();
+		for (final T value : type.getEnumConstants()) {
+			if (value.name().equals(raw)) {
+				return value;
+			}
+			names.add(value.name());
+		}
+		throw new FieldException(key, "expected one of " + String.join(", ", names));
 	}
 
 	private static String readSavedRailName(JsonObject body, String key) throws FieldException {

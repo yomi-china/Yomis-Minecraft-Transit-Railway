@@ -48,6 +48,14 @@ public class WebDashboardWriteServlet extends HttpServlet {
 			return;
 		}
 
+		// Checked before reading: an oversized body would only fail later as a generic "bad request", which
+		// tells the client nothing about which limit it crossed. 413 is the status the page maps to its own
+		// message ("this change is too large for the server").
+		if (request.getContentLengthLong() > WebDashboardSession.MAX_REQUEST_BODY_CHARS) {
+			WebDashboardServletHandler.sendError(response, 413, "payload_too_large");
+			return;
+		}
+
 		final long objectId = parseId(request);
 		if (objectId == Long.MIN_VALUE) {
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_BAD_REQUEST, "bad_id");

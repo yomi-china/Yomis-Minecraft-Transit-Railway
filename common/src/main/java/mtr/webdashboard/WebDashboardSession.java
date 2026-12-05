@@ -17,7 +17,14 @@ public final class WebDashboardSession {
 	public static final String COOKIE_NAME = "mtr_dashboard_session";
 
 	private static final int COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
-	private static final int MAX_REQUEST_BODY_CHARS = 4096;
+
+	/**
+	 * The largest request body the write endpoints accept, in characters. It has to hold a whole route stop
+	 * table: a thirty-stop route with custom destinations and dwell times is around six kilobytes, so the old
+	 * four-kilobyte limit rejected perfectly ordinary saves. The stop count itself is capped in
+	 * {@code WebDashboardFields}, which keeps this a backstop rather than the real limit.
+	 */
+	public static final int MAX_REQUEST_BODY_CHARS = 262144;
 
 	private final Session session;
 

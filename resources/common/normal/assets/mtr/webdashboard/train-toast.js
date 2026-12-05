@@ -1,4 +1,4 @@
-import { f, t } from './i18n.js?v=100';
+import { f, t } from './i18n.js?v=109';
 
 let elements = null;
 let handlers = {};
@@ -22,12 +22,14 @@ function el() {
     }
     elements = {
         toast,
-        title: document.getElementById('train-toast-title'),
+        mark: document.getElementById('train-toast-mark'),
+        name: document.getElementById('train-toast-name'),
         close: document.getElementById('train-toast-close'),
         status: document.getElementById('train-toast-status'),
         speed: document.getElementById('train-toast-speed'),
         route: document.getElementById('train-toast-route'),
         origin: document.getElementById('train-toast-origin'),
+        journey: document.getElementById('train-toast-journey'),
         destination: document.getElementById('train-toast-destination'),
         next: document.getElementById('train-toast-next'),
         depot: document.getElementById('train-toast-depot'),
@@ -111,12 +113,14 @@ function routeTermini(train) {
     const route = train.routeId ? index.routeById.get(train.routeId) : null;
     const platforms = route && Array.isArray(route.platformIds) ? route.platformIds : [];
     if (platforms.length === 0) {
-        return { origin: t('trainNoStop'), destination: t('trainNoStop') };
+        return { origin: t('trainNoStop'), destination: t('trainNoStop'), known: false };
     }
     const idOf = entry => entry && typeof entry === 'object' ? (entry.platformId ?? entry) : entry;
     const first = stopName(idOf(platforms[0]));
     const last = stopName(idOf(platforms[platforms.length - 1]));
-    return train.reversed ? { origin: last, destination: first } : { origin: first, destination: last };
+    return train.reversed
+        ? { origin: last, destination: first, known: true }
+        : { origin: first, destination: last, known: true };
 }
 
 function nextStopId(train) {
@@ -163,14 +167,20 @@ function statusText(train) {
         case 'running':
             return t('trainStatusRunning');
         case 'idle':
-            return t('trainStatusStopped');
+            return t('trainStatusOffRoute');
         default:
             return t('trainStatusStopped');
     }
 }
 
+const SPEED_UNIT = 'km/h';
+
+function speedValue(train) {
+    return Math.round(train.speed * 20 * 3.6);
+}
+
 function speedText(train) {
-    return Math.round(train.speed * 20 * 3.6) + ' km/h';
+    return speedValue(train) + ' ' + SPEED_UNIT;
 }
 
 function formationText(train) {
@@ -180,27 +190,69 @@ function formationText(train) {
 function setText(node, value) {
     if (node && node.textContent !== value) {
         node.textContent = value;
+        return true;
+    }
+    return false;
+}
+
+/** The route colour identifies the train at a glance; no colour falls back to the accent. */
+function setMark(node, color) {
+    if (!node) {
+        return;
+    }
+    const next = typeof color === 'number' && color > 0
+        ? '#' + (color & 0xffffff).toString(16).padStart(6, '0')
+        : '';
+    if (node.style.backgroundColor !== next) {
+        node.style.backgroundColor = next;
+    }
+}
+
+/** Placeholders ("No stop", "No route") must not read like a real name. */
+function setEmpty(node, empty) {
+    if (node && node.dataset) {
+        node.dataset.empty = empty ? 'true' : 'false';
+    }
+}
+
+/*
+ * The hero name gets two 24px lines. Past that it steps down instead of pushing everything else out of
+ * the card; the name still wraps whole, it just stops shouting.
+ */
+function fitNext(node) {
+    if (!node) {
+        return;
+    }
+    delete node.dataset.scale;
+    if (node.offsetHeight > 52) {
+        node.dataset.scale = 'compact';
     }
 }
 
 function updateContents(train) {
     const nodes = el();
     if (!nodes || !train) {
-        return;
+        return false;
     }
     const termini = routeTermini(train);
-    setText(nodes.title, sidingName(train));
+    setText(nodes.name, sidingName(train));
     setText(nodes.status, statusText(train));
-    setText(nodes.speed, speedText(train));
+    setText(nodes.speed, String(speedValue(train)));
+    const nextChanged = setText(nodes.next, nextStopName(train));
+    setEmpty(nodes.next, !nextStopId(train));
+    setText(nodes.origin, termini.origin);
+    setText(nodes.destination, termini.destination);
+    if (nodes.journey) {
+        nodes.journey.hidden = !termini.known;
+    }
     setText(nodes.formation, formationText(train));
     setText(nodes.route, routeName(train));
     setText(nodes.depot, depotName(train));
-    setText(nodes.origin, termini.origin);
-    setText(nodes.destination, termini.destination);
-    setText(nodes.next, nextStopName(train));
     setText(nodes.id, train.id);
+    setMark(nodes.mark, train.color);
     nodes.toast.dataset.status = statusKey(train);
     nodes.action.textContent = tracked ? t('trainStopTracking') : t('trainTrack');
+    return nextChanged;
 }
 
 export function show(train, anchor) {
@@ -218,6 +270,7 @@ export function show(train, anchor) {
     updateContents(train);
     nodes.toast.hidden = false;
     nodes.toast.classList.add('is-open');
+    fitNext(nodes.next);
     position(anchor);
 }
 
@@ -226,7 +279,10 @@ export function update(train) {
         return;
     }
     currentTrain = train;
-    updateContents(train);
+    const nodes = el();
+    if (nodes && updateContents(train)) {
+        fitNext(nodes.next);
+    }
     const next = statusKey(train);
     if (tracked && (next !== lastStatusKey || nextStopId(train) !== lastNextStopId)) {
         flash(train);
@@ -329,8 +385,8 @@ function position(anchor) {
     if (top + height > window.innerHeight - margin) {
         top = anchor.clientY - height - 16;
     }
-    const nextLeft = Math.max(margin, left);
-    const nextTop = Math.max(minTop, top);
+    const nextLeft = Math.min(Math.max(margin, left), Math.max(margin, window.innerWidth - width - margin));
+    const nextTop = Math.min(Math.max(minTop, top), Math.max(minTop, window.innerHeight - height - margin));
     if (nextLeft !== lastLeft) {
         toast.style.left = nextLeft + 'px';
         lastLeft = nextLeft;

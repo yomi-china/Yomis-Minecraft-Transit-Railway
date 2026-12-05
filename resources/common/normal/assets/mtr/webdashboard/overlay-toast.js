@@ -1,6 +1,6 @@
-import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT } from './overlay-settings.js?v=100';
-import { getTrainSettings, setTrainSetting, TRAIN_EVENT } from './train-settings.js?v=100';
-import { openSettings } from './settings.js?v=100';
+import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT } from './overlay-settings.js?v=109';
+import { getTrainSettings, setTrainSetting, TRAIN_EVENT } from './train-settings.js?v=109';
+import { openSettings } from './settings.js?v=109';
 
 let button = null;
 let toast = null;

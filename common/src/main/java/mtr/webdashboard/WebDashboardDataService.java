@@ -364,62 +364,70 @@ public final class WebDashboardDataService {
 		final JsonArray routes = new JsonArray();
 		for (final Route route : railwayData.routes) {
 			try {
-				final JsonObject object = new JsonObject();
-				object.addProperty("id", String.valueOf(route.id));
-				object.addProperty("transportMode", route.transportMode.toString());
-				object.addProperty("name", route.name);
-				object.addProperty("color", route.color);
-				object.addProperty("routeType", route.routeType.toString());
-				object.addProperty("isLightRailRoute", route.isLightRailRoute);
-				object.addProperty("lightRailRouteNumber", route.lightRailRouteNumber == null ? "" : route.lightRailRouteNumber);
-				object.addProperty("isHidden", route.isHidden);
-				object.addProperty("circularState", route.circularState.toString());
-				object.addProperty("disableNextStationAnnouncements", route.disableNextStationAnnouncements);
-
-				final Depot depot = dataCache.routeIdToOneDepot.get(route.id);
-				if (depot == null) {
-					object.add("depotId", null);
-				} else {
-					object.addProperty("depotId", String.valueOf(depot.id));
-				}
-
-				final JsonArray platformIds = new JsonArray();
-				double totalDwellSeconds = 0;
-				for (final Route.RoutePlatform routePlatform : new ArrayList<>(route.platformIds)) {
-					final Station station = dataCache.platformIdToStation.get(routePlatform.platformId);
-					final Platform platform = dataCache.platformIdMap.get(routePlatform.platformId);
-
-					final JsonObject stop = new JsonObject();
-					stop.addProperty("platformId", String.valueOf(routePlatform.platformId));
-					if (station == null) {
-						stop.add("stationId", null);
-					} else {
-						stop.addProperty("stationId", String.valueOf(station.id));
-					}
-					stop.addProperty("customDestination", routePlatform.customDestination == null ? "" : routePlatform.customDestination);
-					stop.addProperty("stopWithoutOpeningDoors", routePlatform.stopWithoutOpeningDoors);
-
-					stop.addProperty("customDwellTime", routePlatform.customDwellTime);
-					stop.addProperty("dwellTimeSeconds", seconds(routePlatform.dwellTime));
-					final int effectiveDwellHalfSeconds = routePlatform.customDwellTime ? routePlatform.dwellTime
-							: platform == null ? SavedRailBase.DEFAULT_DWELL_TIME : platform.getDwellTime();
-					stop.addProperty("effectiveDwellTimeSeconds", seconds(effectiveDwellHalfSeconds));
-					totalDwellSeconds += seconds(effectiveDwellHalfSeconds);
-
-					stop.addProperty("customAdcTime", routePlatform.customAdcTime);
-					stop.addProperty("adcTimeSeconds", seconds(routePlatform.adcTime));
-
-					platformIds.add(stop);
-				}
-				object.add("platformIds", platformIds);
-				object.addProperty("totalDwellTimeSeconds", totalDwellSeconds);
-
-				routes.add(object);
+				routes.add(routeJson(route, dataCache));
 			} catch (Exception e) {
 				System.out.println("[MTR-WebDashboard] Skipping route " + route.id + ": " + e);
 			}
 		}
 		return routes;
+	}
+
+	/**
+	 * One route, including its whole stop table. Shared by {@code /api/data} and the PATCH response so a saved
+	 * route looks exactly like a loaded one - a client that replaces its cached copy with the response must not
+	 * lose fields that only one of the two builders writes.
+	 */
+	public static JsonObject routeJson(Route route, DataCache dataCache) {
+		final JsonObject object = new JsonObject();
+		object.addProperty("id", String.valueOf(route.id));
+		object.addProperty("transportMode", route.transportMode.toString());
+		object.addProperty("name", route.name);
+		object.addProperty("color", route.color);
+		object.addProperty("routeType", route.routeType.toString());
+		object.addProperty("isLightRailRoute", route.isLightRailRoute);
+		object.addProperty("lightRailRouteNumber", route.lightRailRouteNumber == null ? "" : route.lightRailRouteNumber);
+		object.addProperty("isHidden", route.isHidden);
+		object.addProperty("circularState", route.circularState.toString());
+		object.addProperty("disableNextStationAnnouncements", route.disableNextStationAnnouncements);
+
+		final Depot depot = dataCache.routeIdToOneDepot.get(route.id);
+		if (depot == null) {
+			object.add("depotId", null);
+		} else {
+			object.addProperty("depotId", String.valueOf(depot.id));
+		}
+
+		final JsonArray platformIds = new JsonArray();
+		double totalDwellSeconds = 0;
+		for (final Route.RoutePlatform routePlatform : new ArrayList<>(route.platformIds)) {
+			final Station station = dataCache.platformIdToStation.get(routePlatform.platformId);
+			final Platform platform = dataCache.platformIdMap.get(routePlatform.platformId);
+
+			final JsonObject stop = new JsonObject();
+			stop.addProperty("platformId", String.valueOf(routePlatform.platformId));
+			if (station == null) {
+				stop.add("stationId", null);
+			} else {
+				stop.addProperty("stationId", String.valueOf(station.id));
+			}
+			stop.addProperty("customDestination", routePlatform.customDestination == null ? "" : routePlatform.customDestination);
+			stop.addProperty("stopWithoutOpeningDoors", routePlatform.stopWithoutOpeningDoors);
+
+			stop.addProperty("customDwellTime", routePlatform.customDwellTime);
+			stop.addProperty("dwellTimeSeconds", seconds(routePlatform.dwellTime));
+			final int effectiveDwellHalfSeconds = routePlatform.customDwellTime ? routePlatform.dwellTime
+					: platform == null ? SavedRailBase.DEFAULT_DWELL_TIME : platform.getDwellTime();
+			stop.addProperty("effectiveDwellTimeSeconds", seconds(effectiveDwellHalfSeconds));
+			totalDwellSeconds += seconds(effectiveDwellHalfSeconds);
+
+			stop.addProperty("customAdcTime", routePlatform.customAdcTime);
+			stop.addProperty("adcTimeSeconds", seconds(routePlatform.adcTime));
+
+			platformIds.add(stop);
+		}
+		object.add("platformIds", platformIds);
+		object.addProperty("totalDwellTimeSeconds", totalDwellSeconds);
+		return object;
 	}
 
 	private static JsonArray buildDepots(RailwayData railwayData) {

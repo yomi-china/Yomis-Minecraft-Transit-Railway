@@ -28,9 +28,9 @@ import {
 	snapAreaCorners,
 	FLY_DURATION_MS,
 	interpolateView
-} from './mapview.js?v=100';
-import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=100';
-import { planFocus, sameView } from './focus.js?v=100';
+} from './mapview.js?v=109';
+import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=109';
+import { planFocus, sameView } from './focus.js?v=109';
 
 const DRAG_THRESHOLD_PX = 4;
 const THEME_EVENT = 'mtr-themechange';
@@ -98,6 +98,10 @@ function readMapTheme() {
 		labelStroke: light ? 'rgba(255, 255, 255, 0.85)' : 'rgba(0, 0, 0, 0.75)',
 		labelFill: light ? 'rgba(28, 28, 28, 0.95)' : 'rgba(255, 255, 255, 0.95)',
 		playerHalo: light ? 'rgba(28, 28, 28, 0.9)' : argbToRgba(0xFFFFFFFF),
+		stopRing: accentRgba(accent, 0.95),
+		stopBadgeFill: accent,
+		stopBadgeText: cssColor('--ui-accent-ink', '#07131f'),
+		pickHover: accentRgba(accentText, 0.95),
 		accent
 	};
 }
@@ -121,7 +125,13 @@ const mapState = {
 	selectedId: null,
 	childFocusId: null,
 	hoverId: null,
-	edit: null
+	edit: null,
+	/** Platform ids of the route whose card is open, in stop order; drawn as rings with a sequence number. */
+	routeStops: [],
+	/** Set while a route card waits for a platform to be clicked. */
+	pickMode: false,
+	pickModeTransport: null,
+	pickHoverId: null
 };
 
 const view = createView();
@@ -176,6 +186,10 @@ export function init(canvas, callbacks) {
 	canvas.addEventListener('pointerleave', () => {
 		el.pointer.valid = false;
 		setHover(null);
+		if (mapState.pickHoverId != null) {
+			mapState.pickHoverId = null;
+			redraw();
+		}
 		notifyPointer();
 		redraw();
 	});
@@ -266,6 +280,55 @@ export function setChildFocusId(id) {
 		return;
 	}
 	startFocusPulse();
+}
+
+/**
+ * Marks the stops of the route whose card is open, in stop order. A platform that a route visits twice keeps
+ * its first number and gets a second ring, which is how a round trip reads on the map.
+ *
+ * @param {Array<object|string>|null} stops stop objects with a platformId, or bare ids; null clears.
+ */
+export function setRouteStops(stops) {
+	const next = [];
+	(Array.isArray(stops) ? stops : []).forEach(stop => {
+		const id = stop && typeof stop === 'object' ? stop.platformId : stop;
+		if (id == null || String(id) === '') {
+			return;
+		}
+		next.push(String(id));
+	});
+
+	if (next.length === mapState.routeStops.length && next.every((id, index) => id === mapState.routeStops[index])) {
+		return;
+	}
+	mapState.routeStops = next;
+	redraw();
+}
+
+/**
+ * Turns the map into (or out of) a platform picker. `transportMode` narrows the hover highlight to platforms
+ * that could actually join the route, so the pointer never promises an add that the server would refuse.
+ */
+export function setPickMode(on, transportMode) {
+	const active = Boolean(on);
+	const mode = active ? (transportMode || null) : null;
+	if (mapState.pickMode === active && mapState.pickModeTransport === mode) {
+		return;
+	}
+
+	mapState.pickMode = active;
+	mapState.pickModeTransport = mode;
+	mapState.pickHoverId = null;
+	if (active) {
+		setHover(null);
+	}
+	updateCursor();
+	redraw();
+}
+
+/** @returns {boolean} whether the map is currently picking a platform. */
+export function isPickMode() {
+	return mapState.pickMode;
 }
 
 function startFocusPulse() {
@@ -461,6 +524,7 @@ export function redraw() {
 	drawSavedRails();
 	drawDraft();
 	drawLabels();
+	drawRouteStops();
 	drawPlayers();
 	redrawTrains();
 	drawFocusMarker();
@@ -630,8 +694,34 @@ function updateHover(worldX, worldZ) {
 		setHover(null);
 		return;
 	}
+	if (mapState.pickMode) {
+		setHover(null);
+		updatePickHover(worldX, worldZ);
+		return;
+	}
+	if (mapState.pickHoverId != null) {
+		mapState.pickHoverId = null;
+		redraw();
+	}
 	const hit = areaHitAt(worldX, worldZ);
 	setHover(hit ? hit.id : null);
+}
+
+/** Highlights the platform a click would add: only one that belongs to the picking route's transport mode. */
+function updatePickHover(worldX, worldZ) {
+	const hit = hitTestSavedRails(savedRailGroups, worldX, worldZ);
+	let next = null;
+	if (hit && hit.item) {
+		const allowed = !mapState.pickModeTransport || hit.item.transportMode === mapState.pickModeTransport;
+		if (allowed) {
+			next = String(hit.item.id);
+		}
+	}
+	if (mapState.pickHoverId === next) {
+		return;
+	}
+	mapState.pickHoverId = next;
+	redraw();
 }
 
 /**
@@ -644,10 +734,20 @@ function setHover(id) {
 		return;
 	}
 	mapState.hoverId = next;
-	if (el.canvas) {
-		el.canvas.style.cursor = next ? 'pointer' : '';
-	}
+	updateCursor();
 	startHoverFade(next ? 1 : 0);
+}
+
+/** The cursor is the map's cheapest affordance: pointer over a clickable area, crosshair while picking. */
+function updateCursor() {
+	if (!el.canvas) {
+		return;
+	}
+	if (mapState.pickMode) {
+		el.canvas.style.cursor = 'crosshair';
+		return;
+	}
+	el.canvas.style.cursor = mapState.hoverId ? 'pointer' : '';
 }
 
 function startHoverFade(target) {
@@ -750,6 +850,23 @@ function drawSavedRails() {
 		context.strokeStyle = SELECTION_RING_COLOUR;
 		context.lineWidth = 2;
 		context.stroke();
+	}
+
+	// While the route card is picking, the hovered platform is outlined so the click is a confirmation, not a
+	// guess. Only platforms of the route's own transport mode are highlighted (see updatePickHover).
+	if (mapState.pickHoverId != null) {
+		const hoverGroup = savedRailGroups.find(group => group.items.some(item => String(item.id) === mapState.pickHoverId));
+		if (hoverGroup) {
+			const topLeft = worldToScreen(view, hoverGroup.pos.x, hoverGroup.pos.z);
+			const bottomRight = worldToScreen(view, hoverGroup.pos.x + 1, hoverGroup.pos.z + 1);
+			const rect = snapRect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
+			const radius = clampCornerRadius(SAVED_RAIL_CORNER_RADIUS_PX + 3, rect.width + 8, rect.height + 8);
+			context.beginPath();
+			context.roundRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8, radius);
+			context.strokeStyle = mapTheme.pickHover;
+			context.lineWidth = 2;
+			context.stroke();
+		}
 	}
 }
 
@@ -899,6 +1016,54 @@ function areaContains(area, x, z) {
 	const minZ = Math.min(area.corner1.z, area.corner2.z);
 	const maxZ = Math.max(area.corner1.z, area.corner2.z);
 	return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+}
+
+/**
+ * Draws the stop sequence of the route whose card is open. The ring is drawn for every stop; the number only
+ * for the first visit of a platform, because a round trip can legitimately visit the same platform twice and
+ * two numbers cannot share one marker. Below a readable zoom the numbers are omitted rather than smeared.
+ */
+function drawRouteStops() {
+	if (mapState.routeStops.length === 0 || !mapState.index) {
+		return;
+	}
+	const seen = new Set();
+	const showNumbers = view.scale >= 0.55;
+	const font = '700 10px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+	mapState.routeStops.forEach((id, index) => {
+		const platform = mapState.index.platformById.get(id);
+		if (!platform || !isSanePoint(platform.midX, platform.midZ)) {
+			return;
+		}
+		const screen = worldToScreen(view, platform.midX + 0.5, platform.midZ + 0.5);
+		if (screen.x < -40 || screen.x > view.width + 40 || screen.y < -40 || screen.y > view.height + 40) {
+			return;
+		}
+
+		const duplicate = seen.has(id);
+		seen.add(id);
+
+		context.save();
+		context.beginPath();
+		context.arc(screen.x, screen.y, duplicate ? 11 : 9.5, 0, Math.PI * 2);
+		context.strokeStyle = mapTheme.stopRing;
+		context.lineWidth = duplicate ? 1 : 1.75;
+		context.stroke();
+
+		if (!duplicate && showNumbers) {
+			context.beginPath();
+			context.arc(screen.x, screen.y, 8, 0, Math.PI * 2);
+			context.fillStyle = mapTheme.stopBadgeFill;
+			context.fill();
+			context.fillStyle = mapTheme.stopBadgeText;
+			context.font = font;
+			context.textAlign = 'center';
+			context.textBaseline = 'middle';
+			context.fillText(String(index + 1), screen.x, screen.y + 0.5);
+		}
+		context.restore();
+	});
 }
 
 function drawPlayers() {

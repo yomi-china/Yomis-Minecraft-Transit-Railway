@@ -6,6 +6,7 @@ import mtr.data.NameColorDataBase;
 import mtr.data.Platform;
 import mtr.data.RailwayData;
 import mtr.data.RailwayDataLoggingModule;
+import mtr.data.Route;
 import mtr.data.Siding;
 import mtr.data.Station;
 import mtr.packet.DataUpdateBroadcast;
@@ -136,6 +137,8 @@ public final class WebDashboardEdits {
 			objectJson = WebDashboardDataService.platformJson(platform, railwayData.dataCache, railwayData.getRailsMap());
 		} else if (object instanceof Siding siding) {
 			objectJson = WebDashboardDataService.sidingJson(siding, railwayData.dataCache);
+		} else if (object instanceof Route route) {
+			objectJson = WebDashboardDataService.routeJson(route, railwayData.dataCache);
 		} else {
 			objectJson = new JsonObject();
 			objectJson.addProperty("id", String.valueOf(object.id));

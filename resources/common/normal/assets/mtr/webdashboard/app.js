@@ -1,23 +1,23 @@
-import { t, f, applyTranslations } from './i18n.js?v=100';
-import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=100';
-import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld } from './api.js?v=100';
-import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=100';
-import * as views from './views.js?v=100';
-import * as map from './map.js?v=100';
-import * as tracks from './tracks.js?v=100';
-import * as trains from './trains.js?v=100';
-import * as trainToast from './train-toast.js?v=100';
-import * as popover from './popover.js?v=100';
-import { CHILD_KINDS, contextFor } from './editor.js?v=100';
-import { hasOriginCorner } from './areafit.js?v=100';
-import * as welcome from './welcome.js?v=100';
-import { initSettings } from './settings.js?v=100';
-import { initStatistics } from './stats.js?v=100';
-import * as overlayToast from './overlay-toast.js?v=100';
-import { getTrainSettings, setTrainSetting } from './train-settings.js?v=100';
-import { createSearchBox } from './searchbox.js?v=100';
-import './theme.js?v=100';
-import './fx.js?v=100';
+import { t, f, applyTranslations } from './i18n.js?v=109';
+import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=109';
+import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld } from './api.js?v=109';
+import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=109';
+import * as views from './views.js?v=109';
+import * as map from './map.js?v=109';
+import * as tracks from './tracks.js?v=109';
+import * as trains from './trains.js?v=109';
+import * as trainToast from './train-toast.js?v=109';
+import * as popover from './popover.js?v=109';
+import { CHILD_KINDS, contextFor } from './editor.js?v=109';
+import { hasOriginCorner } from './areafit.js?v=109';
+import * as welcome from './welcome.js?v=109';
+import { initSettings } from './settings.js?v=109';
+import { initStatistics } from './stats.js?v=109';
+import * as overlayToast from './overlay-toast.js?v=109';
+import { getTrainSettings, setTrainSetting } from './train-settings.js?v=109';
+import { createSearchBox } from './searchbox.js?v=109';
+import './theme.js?v=109';
+import './fx.js?v=109';
 
 const EDITABLE_KINDS = new Set(['station', 'route', 'depot']);
 
@@ -73,6 +73,11 @@ let trainAnchor = null;
 let mapCanvas = null;
 let mapRect = null;
 let rectListenerAttached = false;
+/** Whether the open route card is waiting for a platform to be clicked on the map. */
+let stopPickArmed = false;
+/** The platform whose stop row is open, so a transient flash can restore it. */
+let stopFocusId = null;
+let stopFlashTimer = 0;
 
 function activeMapSelection() {
 	return childFocusId || selectedId();
@@ -543,6 +548,13 @@ function wireMapControls() {
 			stopAreaEditing();
 			return;
 		}
+		if (popover.isPicking()) {
+			// Esc leaves the pick mode before it can close the card: dropping a draft because a mode was left
+			// over would be a surprise.
+			event.preventDefault();
+			popover.endPickMode();
+			return;
+		}
 		if (popover.isOpen()) {
 			event.preventDefault();
 			popover.close();
@@ -711,6 +723,10 @@ function selectFromList(id) {
 }
 
 function selectOnMap(id, detail) {
+	if (stopPickArmed) {
+		pickStopOnMap(id);
+		return;
+	}
 	if (detail) {
 		trainAnchor = detail;
 	}
@@ -733,6 +749,26 @@ function selectOnMap(id, detail) {
 	}
 	clearSelection();
 	render();
+}
+
+/**
+ * A click on the map while a route card is picking a stop. Only a platform of the route's own transport mode
+ * is accepted; anything else keeps the draft untouched and explains why on the card, because silently doing
+ * nothing reads as a broken click.
+ */
+function pickStopOnMap(id) {
+	const platform = id ? state.index.platformById.get(String(id)) : null;
+	const route = state.editing && state.editing.kind === 'route' ? resolveSelected() : null;
+	if (!platform || !route) {
+		return;
+	}
+	if (platform.transportMode !== route.transportMode) {
+		popover.warnPick();
+		return;
+	}
+	if (popover.addStop(platform.id)) {
+		flashStopFocus(String(platform.id));
+	}
 }
 
 function clearSelection() {
@@ -783,8 +819,9 @@ function openEditor(kind, id) {
 	popover.open({
 		kind,
 		object,
-		context: contextFor(object, state.meta),
+		context: { ...contextFor(object, state.meta), lookup: state.index },
 		meta: state.meta,
+		canEdit,
 		childKind,
 		childObjects: childKind ? childObjectsFor(kind, object) : [],
 		anchor: plan.anchorScreen,
@@ -801,12 +838,20 @@ function openEditor(kind, id) {
 			map.setChildFocusId(childId);
 			map.setSelectedId(activeMapSelection());
 		},
+		onPickModeChange: picking => setStopPickMode(picking),
+		onStopFocus: platformId => {
+			stopFocusId = platformId;
+			map.setChildFocusId(platformId);
+		},
+		onStopFlash: platformId => flashStopFocus(platformId),
+		onStopsChange: stops => map.setRouteStops(stops),
 		onRedrawArea: () => {
 			startAreaEditing();
 		},
 		onSave: saved => {
 			childFocusId = null;
 			map.setChildFocusId(null);
+			cleanupStopEditing();
 			const object = resolveSelected();
 			const name = saved && saved.fields && typeof saved.fields.name === 'string'
 				? saved.fields.name
@@ -821,9 +866,44 @@ function openEditor(kind, id) {
 		onClose: () => {
 			childFocusId = null;
 			map.setChildFocusId(null);
+			cleanupStopEditing();
 			map.setSelectedId(activeMapSelection());
 		}
 	});
+
+	if (kind === 'route') {
+		map.setRouteStops(object.platformIds || []);
+	}
+}
+
+/**
+ * Arms or disarms the map's stop pick mode. The map needs the route's transport mode so it only highlights
+ * platforms that can actually be added to this route.
+ */
+function setStopPickMode(on) {
+	stopPickArmed = Boolean(on);
+	const route = state.editing && state.editing.kind === 'route' ? resolveSelected() : null;
+	map.setPickMode(stopPickArmed, route ? route.transportMode : null);
+}
+
+/** Pulses a freshly added stop on the map, then falls back to the stop row that is open. */
+function flashStopFocus(platformId) {
+	map.setChildFocusId(platformId);
+	clearTimeout(stopFlashTimer);
+	stopFlashTimer = setTimeout(() => {
+		stopFlashTimer = 0;
+		if (popover.isOpen()) {
+			map.setChildFocusId(stopFocusId);
+		}
+	}, 900);
+}
+
+function cleanupStopEditing() {
+	setStopPickMode(false);
+	stopFocusId = null;
+	clearTimeout(stopFlashTimer);
+	stopFlashTimer = 0;
+	map.setRouteStops(null);
 }
 
 /** @returns {Array<object>} the platforms of a station or the sidings of a depot, in display order. */

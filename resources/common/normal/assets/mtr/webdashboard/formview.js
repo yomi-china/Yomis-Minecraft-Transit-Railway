@@ -1,14 +1,16 @@
-import { createColorPicker } from './colorpicker.js?v=100';
-import { createSelect } from './select.js?v=100';
-import { isFieldVisible } from './editor.js?v=100';
-import { t } from './i18n.js?v=100';
+import { createColorPicker } from './colorpicker.js?v=109';
+import { createSelect } from './select.js?v=109';
+import { isFieldVisible } from './editor.js?v=109';
+import { t } from './i18n.js?v=109';
+import { mountStops } from './stopsview.js?v=109';
 
 const FAILURE_STATUS_KEYS = {
 	editor_offline: 'editEditorOffline',
 	not_found: 'editObjectGone',
 	forbidden: 'editNotPermitted',
 	auth: 'editSessionExpired',
-	no_server: 'editNoServer'
+	no_server: 'editNoServer',
+	payload_too_large: 'editPayloadTooLarge'
 };
 
 let nextFieldId = 0;
@@ -27,6 +29,7 @@ export function mountFields(host, form, options) {
 	const handlers = options || {};
 	const entries = [];
 	let colorPicker = null;
+	let stopsControl = null;
 
 	host.textContent = '';
 
@@ -78,10 +81,16 @@ export function mountFields(host, form, options) {
 		return entry ? entry.wrapper : null;
 	}
 
-	function notifyChange() {
+	/** A server error about one stop is reported against the whole stop table. */
+	function findWrapperForError(key) {
+		const name = String(key == null ? '' : key);
+		return findWrapper(/^stops(\[|$)/.test(name) ? 'stops' : name);
+	}
+
+	function notifyChange(forceLayout) {
 		const layoutChanged = refreshVisibility();
 		if (handlers.onChange) {
-			handlers.onChange(layoutChanged);
+			handlers.onChange(layoutChanged || forceLayout === true);
 		}
 	}
 
@@ -128,7 +137,7 @@ export function mountFields(host, form, options) {
 	}
 
 	function clearError(key) {
-		const wrapper = findWrapper(key);
+		const wrapper = findWrapperForError(key);
 		if (!wrapper) {
 			return;
 		}
@@ -146,7 +155,7 @@ export function mountFields(host, form, options) {
 
 	function showErrors(errors) {
 		(errors || []).forEach(error => {
-			const wrapper = findWrapper(error.key);
+			const wrapper = findWrapperForError(error.key);
 			if (!wrapper) {
 				return;
 			}
@@ -177,9 +186,16 @@ export function mountFields(host, form, options) {
 		showErrors,
 		clearErrors,
 		clearError,
+		get stops() {
+			return stopsControl;
+		},
 		destroy() {
 			host.removeEventListener('input', onControlEvent);
 			host.removeEventListener('change', onControlEvent);
+			if (stopsControl) {
+				stopsControl.destroy();
+				stopsControl = null;
+			}
 			entries.forEach(entry => {
 				if (entry.select) {
 					entry.select.destroy();
@@ -209,6 +225,49 @@ export function mountFields(host, form, options) {
 
 		if (field.type === 'corners') {
 			inner.appendChild(renderCornersButton(handlers));
+			inner.appendChild(errorElement());
+			return { wrapper };
+		}
+
+		if (field.type === 'stops') {
+			// The stop table brings its own heading, rows and controls; this wrapper only carries the field's
+			// identity so the form can validate and submit it like any other value.
+			stopsControl = mountStops(inner, {
+				value: form.values[field.key],
+				lookup: form.lookup,
+				transportMode: form.mode,
+				canEdit: handlers.canEdit !== false,
+				onChange: (stops, layoutChanged) => {
+					form.values[field.key] = stops;
+					clearError(field.key);
+					notifyChange(layoutChanged);
+				},
+				onStopsChange: list => {
+					if (handlers.onStopsChange) {
+						handlers.onStopsChange(list);
+					}
+				},
+				onPickModeChange: picking => {
+					if (handlers.onPickModeChange) {
+						handlers.onPickModeChange(picking);
+					}
+				},
+				onStopFocus: id => {
+					if (handlers.onStopFocus) {
+						handlers.onStopFocus(id);
+					}
+				},
+				onStopFlash: id => {
+					if (handlers.onStopFlash) {
+						handlers.onStopFlash(id);
+					}
+				},
+				onLayoutChange: () => {
+					if (handlers.onLayoutChange) {
+						handlers.onLayoutChange();
+					}
+				}
+			});
 			inner.appendChild(errorElement());
 			return { wrapper };
 		}
