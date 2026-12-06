@@ -29,6 +29,18 @@ public class ShuntWalker {
 	}
 
 	public static List<ShuntOption> enumerate(Map<BlockPos, Map<BlockPos, Rail>> rails, BlockPos node, PathData incoming, TransportMode transportMode) {
+		return enumerate(rails, node, incoming, transportMode, false);
+	}
+
+	/**
+	 * Lists the rails a train may continue onto from {@code node}.
+	 * <p>
+	 * A one-way track is stored as a second {@link Rail} whose type is {@link RailType#NONE}, so the travel
+	 * direction it does not allow is exactly a NONE rail. Those are skipped unless {@code ignoreOneWay} is
+	 * set, which is what a siding's "ignore one-way tracks" option asks for. The angle test below still
+	 * applies, so the rail that leads back the way the train came is never offered as a branch either way.
+	 */
+	public static List<ShuntOption> enumerate(Map<BlockPos, Map<BlockPos, Rail>> rails, BlockPos node, PathData incoming, TransportMode transportMode, boolean ignoreOneWay) {
 		final Map<BlockPos, Rail> connections = rails.get(node);
 		if (connections == null || connections.isEmpty() || incoming == null || incoming.rail == null) {
 			return Collections.emptyList();
@@ -42,7 +54,7 @@ public class ShuntWalker {
 			final Rail rail = entry.getValue();
 			final BlockPos endNode = entry.getKey();
 
-			if (rail == null || rail.railType == RailType.NONE || rail.transportMode != transportMode) {
+			if (rail == null || !ignoreOneWay && rail.railType == RailType.NONE || rail.transportMode != transportMode) {
 				continue;
 			}
 			if (endNode.equals(previousNode)) {
@@ -78,6 +90,10 @@ public class ShuntWalker {
 	}
 
 	public static WalkResult walk(Map<BlockPos, Map<BlockPos, Rail>> rails, ShuntPath path, TransportMode transportMode, double headDistance, double requiredAhead, WalkSink sink) {
+		return walk(rails, path, transportMode, headDistance, requiredAhead, sink, false);
+	}
+
+	public static WalkResult walk(Map<BlockPos, Map<BlockPos, Rail>> rails, ShuntPath path, TransportMode transportMode, double headDistance, double requiredAhead, WalkSink sink, boolean ignoreOneWay) {
 		int guard = 0;
 		while (guard++ < ShuntConstants.MAX_RAILS_AHEAD && path.tailDistance() - headDistance < requiredAhead) {
 			if (path.isEmpty()) {
@@ -86,7 +102,7 @@ public class ShuntWalker {
 			}
 
 			final PathData last = path.last();
-			final List<ShuntOption> options = enumerate(rails, last.getEndingPos(), last, transportMode);
+			final List<ShuntOption> options = enumerate(rails, last.getEndingPos(), last, transportMode, ignoreOneWay);
 
 			if (options.isEmpty()) {
 				sink.onDeadEnd(path.tailDistance());

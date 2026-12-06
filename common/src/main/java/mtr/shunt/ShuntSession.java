@@ -72,7 +72,7 @@ public class ShuntSession {
 		double progress;
 		boolean newReversed = train.isReversed();
 
-		final List<ShuntOption> forwardOptions = ShuntWalker.enumerate(rails, headData.getEndingPos(), headData, train.transportMode);
+		final List<ShuntOption> forwardOptions = ShuntWalker.enumerate(rails, headData.getEndingPos(), headData, train.transportMode, ignoreOneWay);
 		if (forwardOptions.isEmpty()) {
 			progress = buildReversePrefix(current, index -> train.getDistance(index - 1), headIndex, train.getRailProgress(), rails, newPath);
 			if (progress >= 0) {
@@ -342,7 +342,7 @@ public class ShuntSession {
 			public void onDeadEnd(double distance) {
 				deadEndDistance = distance;
 			}
-		});
+		}, ignoreOneWay);
 
 		if (path.tailDistance() > oldTail + ShuntConstants.EPSILON) {
 			deadEndDistance = -1;
