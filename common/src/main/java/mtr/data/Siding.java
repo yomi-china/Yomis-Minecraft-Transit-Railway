@@ -31,6 +31,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private boolean isManual;
 	private int maxManualSpeed;
 	private boolean shuntMode;
+	private boolean shuntIgnoreOneWay;
 	private boolean enablePredictiveBraking;
 	private boolean enableDelayedAcceleration;
 	private int maxVehicleSpeed;
@@ -55,6 +56,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private static final String KEY_IS_MANUAL = "is_manual";
 	private static final String KEY_MAX_MANUAL_SPEED = "max_manual_speed";
 	private static final String KEY_SHUNT_MODE = "shunt_mode";
+	private static final String KEY_SHUNT_IGNORE_ONE_WAY = "shunt_ignore_one_way";
 	private static final String KEY_PATH = "path";
 	private static final String KEY_REPEAT_INDEX_1 = "repeat_index_1";
 	private static final String KEY_REPEAT_INDEX_2 = "repeat_index_2";
@@ -98,6 +100,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		isManual = messagePackHelper.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = messagePackHelper.getInt(KEY_MAX_MANUAL_SPEED);
 		shuntMode = messagePackHelper.getBoolean(KEY_SHUNT_MODE, false);
+		shuntIgnoreOneWay = messagePackHelper.getBoolean(KEY_SHUNT_IGNORE_ONE_WAY, false);
 		enablePredictiveBraking = messagePackHelper.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = messagePackHelper.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
 		// Worlds saved before the vehicle limit existed have no such key; reading it as 0 means "unlimited",
@@ -140,6 +143,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		isManual = compoundTag.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = compoundTag.getInt(KEY_MAX_MANUAL_SPEED);
 		shuntMode = compoundTag.getBoolean(KEY_SHUNT_MODE);
+		shuntIgnoreOneWay = compoundTag.getBoolean(KEY_SHUNT_IGNORE_ONE_WAY);
 		enablePredictiveBraking = compoundTag.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = compoundTag.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
 		maxVehicleSpeed = clampMaxVehicleSpeed(compoundTag.getInt(KEY_MAX_VEHICLE_SPEED));
@@ -182,6 +186,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		enableDelayedAcceleration = packet.readBoolean();
 		maxVehicleSpeed = clampMaxVehicleSpeed(packet.readInt());
 		shuntMode = packet.readBoolean();
+		shuntIgnoreOneWay = packet.readBoolean();
 	}
 
 	@Override
@@ -209,14 +214,16 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		messagePacker.packString(KEY_DECELERATION_CONSTANT).packFloat(decelerationConstant);
 		messagePacker.packString(KEY_MAX_VEHICLE_SPEED).packInt(maxVehicleSpeed);
 		messagePacker.packString(KEY_SHUNT_MODE).packBoolean(shuntMode);
+		messagePacker.packString(KEY_SHUNT_IGNORE_ONE_WAY).packBoolean(shuntIgnoreOneWay);
 		RailwayData.writeMessagePackDataset(messagePacker, path, KEY_PATH);
 	}
 
 	@Override
 	public int messagePackLength() {
-		// One more map entry than before: the vehicle speed limit and the shunting mode flag. The count has to be
-		// exact, because it becomes the map header of the save file and of the reduced hash.
-		return super.messagePackLength() + 17;
+		// One more map entry than before: the vehicle speed limit, the shunting mode flag and the shunting
+		// one-way override. The count has to be exact, because it becomes the map header of the save file
+		// and of the reduced hash.
+		return super.messagePackLength() + 18;
 	}
 
 	@Override
@@ -240,6 +247,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		packet.writeBoolean(enableDelayedAcceleration);
 		packet.writeInt(maxVehicleSpeed);
 		packet.writeBoolean(shuntMode);
+		packet.writeBoolean(shuntIgnoreOneWay);
 	}
 
 	@Override
@@ -295,6 +303,11 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				break;
 			case KEY_SHUNT_MODE:
 				shuntMode = packet.readBoolean();
+				break;
+			case KEY_SHUNT_IGNORE_ONE_WAY:
+				// Its own key and payload, so a build that only knows KEY_SHUNT_MODE keeps the override this
+				// screen wrote instead of clearing it.
+				shuntIgnoreOneWay = packet.readBoolean();
 				break;
 			default:
 				super.update(key, packet);
@@ -579,7 +592,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 			final boolean shunting = train.isShunting();
 			if (!train.isDispatchControlling()) {
-				ShuntManager.tickTrain(world, train, rails, trainsToSync);
+				ShuntManager.tickTrain(world, train, rails, trainsToSync, shuntIgnoreOneWay);
 			}
 			if (train.isShuntRemoveRequested()) {
 				trainsToRemove.add(train);
@@ -661,6 +674,27 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			sendPacket.accept(packet);
 		}
 		this.shuntMode = shuntMode;
+	}
+
+	/**
+	 * @return whether shunting on this siding may travel tracks against their built direction. One-way track
+	 *         is stored as a reverse {@link Rail} of type {@link RailType#NONE}; with this set, the shunting
+	 *         session accepts those rails when it reverses instead of refusing with "one-way track".
+	 */
+	public boolean getShuntIgnoreOneWay() {
+		return shuntIgnoreOneWay;
+	}
+
+	public void setShuntIgnoreOneWay(boolean shuntIgnoreOneWay, Consumer<FriendlyByteBuf> sendPacket) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(id);
+		packet.writeUtf(transportMode.toString());
+		packet.writeUtf(KEY_SHUNT_IGNORE_ONE_WAY);
+		packet.writeBoolean(shuntIgnoreOneWay);
+		if (sendPacket != null) {
+			sendPacket.accept(packet);
+		}
+		this.shuntIgnoreOneWay = shuntIgnoreOneWay;
 	}
 
 	public int getMaxManualSpeed() {

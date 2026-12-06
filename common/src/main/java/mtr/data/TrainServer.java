@@ -284,7 +284,10 @@ public class TrainServer extends Train {
 
 	@Override
 	protected boolean skipScanBlocks(Level world, double trainX, double trainY, double trainZ) {
-		return world.getNearestPlayer(trainX, trainY, trainZ, MAX_CHECK_DISTANCE, entity -> true) == null;
+		// A shunting train's doors follow its driver instead of a scheduled close tick, so the scan has to
+		// keep running while they are open even after the driver has walked away or logged off. Otherwise the
+		// platform shutters it opened would never be told to close.
+		return !(isShunting() && (doorTarget || doorValue > 0)) && world.getNearestPlayer(trainX, trainY, trainZ, MAX_CHECK_DISTANCE, entity -> true) == null;
 	}
 
 	@Override
@@ -300,10 +303,13 @@ public class TrainServer extends Train {
 					final int doorStateValue = (int) Mth.clamp(doorValue * DOOR_MOVE_TIME, 0, BlockPSDAPGDoorBase.MAX_OPEN_VALUE);
 					((BlockPSDAPGDoorBase.TileEntityPSDAPGDoorBase) entity).setOpen(doorStateValue);
 
-					if (doorStateValue > 0 && !world.getBlockTicks().hasScheduledTick(doorPos, doorBlock)) {
+					if (doorStateValue > 0 && !isShunting() && !world.getBlockTicks().hasScheduledTick(doorPos, doorBlock)) {
 						/* This schedules the block tick to the door (Ensures the door will be closed when the train passes by) */
 						Utilities.scheduleBlockTick(world, doorPos, doorBlock, dwellTicks);
 					}
+					// A shunting train has no platform dwell, so its close tick would be scheduled with a zero
+					// delay and shut the shutter on the same tick every time. Its doors are the driver's
+					// toggle instead, and setOpen above already follows that value every tick.
 				}
 			}
 		}

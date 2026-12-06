@@ -1,6 +1,6 @@
-import { f, t } from './i18n.js?v=111';
-import { hasOriginCorner, isValidCorner } from './areafit.js?v=111';
-import { MAX_STOPS, isCircularStops, stopsFromRoute, stopsPayload } from './stops.js?v=111';
+import { f, t } from './i18n.js?v=114';
+import { hasOriginCorner, isValidCorner } from './areafit.js?v=114';
+import { MAX_STOPS, isCircularStops, stopsFromRoute, stopsPayload } from './stops.js?v=114';
 
 /** The longest name a packet can carry, matching the server's own limit. */
 export const MAX_NAME_LENGTH = 32767;
@@ -146,6 +146,18 @@ export const DESCRIPTORS = {
 			},
 			{ key: 'enablePredictiveBraking', type: 'boolean', labelKey: 'fieldPredictiveBraking', hideWhenContinuous: true },
 			{ key: 'enableDelayedAcceleration', type: 'boolean', labelKey: 'fieldDelayedAcceleration', hideWhenContinuous: true },
+			{
+				/*
+				 * The two shunting switches mirror the in-game siding screen: shunting is only offered for a
+				 * drivable siding, and the one-way override only once shunting itself is on.
+				 */
+				key: 'shuntMode', type: 'boolean', labelKey: 'fieldShuntMode',
+				hideWhenContinuous: true, visible: values => values.isManual === true
+			},
+			{
+				key: 'shuntIgnoreOneWay', type: 'boolean', labelKey: 'fieldShuntIgnoreOneWay',
+				hideWhenContinuous: true, visible: values => values.isManual === true && values.shuntMode === true
+			},
 			{
 				key: 'accelerationMetersPerSecondSquared', type: 'decimal', labelKey: 'fieldAcceleration',
 				min: 0.04, max: 20, hideWhenContinuous: true,
@@ -477,6 +489,11 @@ function normalizeSidingPayload(kind, fields) {
 	} else if (fields.isManual === true) {
 		fields.unlimitedTrains = false;
 		fields.maxTrains = 0;
+	}
+	if (fields.isManual === false) {
+		// Shunting does not exist without a drivable siding, so turning that off has to clear it here as well;
+		// the server would otherwise keep a switch the in-game screen can no longer produce.
+		fields.shuntMode = false;
 	}
 }
 

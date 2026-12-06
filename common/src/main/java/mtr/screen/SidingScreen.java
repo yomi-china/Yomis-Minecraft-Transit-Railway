@@ -52,6 +52,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 	private final WidgetBetterTextField textFieldMaxVehicleSpeed;
 	private final WidgetBetterCheckbox buttonIsManual;
 	private final WidgetBetterCheckbox buttonShuntMode;
+	private final WidgetBetterCheckbox buttonShuntIgnoreOneWay;
 	private final WidgetBetterCheckbox buttonPredictiveBraking;
 	private final WidgetBetterCheckbox buttonDelayedAcceleration;
 	private final WidgetShorterSlider sliderMaxManualSpeed;
@@ -101,7 +102,11 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			setIsSelectingTrain(false);
 		});
 		buttonPredictiveBraking = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.predictive_braking"), checked -> setIsSelectingTrain(false));
-		buttonShuntMode = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_mode"), checked -> setIsSelectingTrain(false));
+		buttonShuntMode = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_mode"), checked -> {
+			layoutShuntRow();
+			setIsSelectingTrain(false);
+		});
+		buttonShuntIgnoreOneWay = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_ignore_one_way"), checked -> setIsSelectingTrain(false));
 		buttonDelayedAcceleration = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.delayed_acceleration"), checked -> setIsSelectingTrain(false));
 		sliderMaxManualSpeed = new WidgetShorterSlider(0, MAX_TRAINS_WIDTH, RailType.DIAMOND.ordinal(), this::speedSliderFormatter, null);
 		buttonUnlimitedTrains = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.unlimited_vehicles"), checked -> {
@@ -178,7 +183,8 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 
 		IDrawing.setPositionAndWidth(buttonIsManual, SQUARE_SIZE, SQUARE_SIZE * 6 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, width - textWidth - SQUARE_SIZE * 2);
 		buttonShuntMode.setChecked(savedRailBase.getShuntMode());
-		IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, Math.max(80, width - textWidth - MAX_TRAINS_WIDTH - SQUARE_SIZE * 2 - TEXT_FIELD_PADDING));
+		buttonShuntIgnoreOneWay.setChecked(savedRailBase.getShuntIgnoreOneWay());
+		layoutShuntRow();
 
 		UtilitiesClient.setWidgetX(sliderMaxManualSpeed, SQUARE_SIZE + textWidth);
 		UtilitiesClient.setWidgetY(sliderMaxManualSpeed, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT);
@@ -200,6 +206,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			addDrawableChild(textFieldMaxVehicleSpeed);
 			addDrawableChild(buttonIsManual);
 			addDrawableChild(buttonShuntMode);
+			addDrawableChild(buttonShuntIgnoreOneWay);
 			addDrawableChild(sliderMaxManualSpeed);
 		}
 	}
@@ -315,6 +322,12 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		if (shuntMode != savedRailBase.getShuntMode()) {
 			savedRailBase.setShuntMode(shuntMode, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
 		}
+		// The override is only reachable while shunting is enabled, but its last state is kept rather than
+		// gated on the checkbox: turning shunting off and on again must not silently drop the choice.
+		final boolean shuntIgnoreOneWay = buttonShuntIgnoreOneWay.selected();
+		if (shuntIgnoreOneWay != savedRailBase.getShuntIgnoreOneWay()) {
+			savedRailBase.setShuntIgnoreOneWay(shuntIgnoreOneWay, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		}
 		super.onClose();
 	}
 
@@ -426,6 +439,34 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		setIsSelectingTrain(true);
 	}
 
+	/** Top of the manual-driving / shunting row, which swaps its contents when shunting is enabled. */
+	private static int shuntRowY() {
+		return SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT;
+	}
+
+	/**
+	 * Positions the two shunting checkboxes. They share the row the manual speed slider occupies, because
+	 * that slider and its label are hidden exactly when shunting is enabled; splitting the row keeps both
+	 * labels readable whatever length a translation gives them.
+	 */
+	private void layoutShuntRow() {
+		final int y = shuntRowY();
+
+		if (buttonShuntMode.selected()) {
+			// Nothing else is on this row while shunting, so both options may use all of it.
+			final int fullWidth = Math.max(160, width - SQUARE_SIZE * 2);
+			final int half = (fullWidth - TEXT_FIELD_PADDING) / 2;
+			IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE, y, half);
+			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, SQUARE_SIZE + half + TEXT_FIELD_PADDING, y, fullWidth - half - TEXT_FIELD_PADDING);
+		} else {
+			final int start = SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING;
+			final int fullWidth = Math.max(80, width - textWidth - MAX_TRAINS_WIDTH - SQUARE_SIZE * 2 - TEXT_FIELD_PADDING);
+			IDrawing.setPositionAndWidth(buttonShuntMode, start, y, fullWidth);
+			// Hidden in this state, but kept inside the panel so it never reports a hit box off-screen.
+			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, start, y, fullWidth);
+		}
+	}
+
 	private void setIsSelectingTrain(boolean isSelectingTrain) {
 		this.isSelectingTrain = isSelectingTrain;
 		buttonSelectTrain.visible = !isSelectingTrain;
@@ -435,6 +476,7 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		textFieldDeceleration.visible = !isSelectingTrain;
 		buttonIsManual.visible = !isSelectingTrain;
 		buttonShuntMode.visible = !isSelectingTrain && buttonIsManual.selected();
+		buttonShuntIgnoreOneWay.visible = !isSelectingTrain && buttonIsManual.selected() && buttonShuntMode.selected();
 		buttonPredictiveBraking.visible = !isSelectingTrain;
 		buttonDelayedAcceleration.visible = !isSelectingTrain;
 		textFieldMaxVehicleSpeed.visible = !isSelectingTrain;

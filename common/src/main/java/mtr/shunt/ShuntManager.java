@@ -95,6 +95,7 @@ public class ShuntManager {
 					continue;
 				}
 				final ShuntSession session = new ShuntSession(train);
+				session.ignoreOneWay = siding.getShuntIgnoreOneWay();
 				final ShuntReason enterReason = session.enter(world, player, rails);
 				if (enterReason != null) {
 					sendDeny(player, train, enterReason);
@@ -115,10 +116,17 @@ public class ShuntManager {
 	}
 
 	public static void tickTrain(Level world, TrainServer train, Map<BlockPos, Map<BlockPos, Rail>> rails, Set<TrainServer> sync) {
+		tickTrain(world, train, rails, sync, false);
+	}
+
+	public static void tickTrain(Level world, TrainServer train, Map<BlockPos, Map<BlockPos, Rail>> rails, Set<TrainServer> sync, boolean ignoreOneWay) {
 		final ShuntSession session = train.shuntSession;
 		if (session == null || rails == null) {
 			return;
 		}
+		// Read from the siding on every tick rather than only on entry, so the option changes behaviour
+		// immediately instead of waiting for the next shunting session.
+		session.ignoreOneWay = ignoreOneWay;
 		session.tick(world, rails);
 		session.syncCounter++;
 		if (session.syncDirty || session.syncCounter >= ShuntConstants.SYNC_INTERVAL) {

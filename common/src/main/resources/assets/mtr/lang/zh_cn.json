@@ -900,6 +900,7 @@
 	"gui.mtr.debug_end_of_route": "到达线路终点",
 	"gui.mtr.debug_periodic": "定期状态",
 	"gui.mtr.shunt_mode": "调车模式",
+	"gui.mtr.shunt_ignore_one_way": "无视单向轨道",
 	"gui.mtr.shunt_badge": "调车  %s km/h",
 	"gui.mtr.shunt_hint": "%s 退出  %s 换向",
 	"gui.mtr.shunt_hint_stopped": "%s 开门  %s 退出  %s 换向",

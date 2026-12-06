@@ -841,6 +841,7 @@
 	"gui.mtr.debug_end_of_route": "Ende der Linie erreicht",
 	"gui.mtr.debug_periodic": "Periodischer Status",
 	"gui.mtr.shunt_mode": "Rangierbetrieb",
+	"gui.mtr.shunt_ignore_one_way": "Einbahnstrecken ignorieren",
 	"gui.mtr.shunt_badge": "RANGIEREN  %s km/h",
 	"gui.mtr.shunt_hint": "%s Beenden  %s Wenden",
 	"gui.mtr.shunt_hint_stopped": "%s Türen  %s Beenden  %s Wenden",

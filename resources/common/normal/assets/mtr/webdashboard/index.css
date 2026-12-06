@@ -2802,169 +2802,300 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 }
 
 .stats__body {
-	gap: 20px;
-	padding: 20px 24px 24px;
+	gap: 16px;
+	padding: 18px 24px 20px;
 }
 
-.stats-summary {
+/*
+ * The panel is built around the network itself. The atlas takes the height it needs for a readable
+ * diagram; the departure board beside it is the only place the accent numeral appears.
+ */
+.stats-hero {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 12px;
+	grid-template-columns: minmax(0, 1fr) 236px;
+	gap: 20px;
+	flex: 0 0 auto;
+	min-height: 0;
 }
 
-.stats-tile {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: 14px 18px;
+.stats-atlas {
+	position: relative;
+	height: 330px;
+	overflow: hidden;
 	border: 1px solid var(--ui-line);
 	border-radius: var(--ui-radius-md);
-	background: var(--ui-accent-softer);
+	background: color-mix(in srgb, var(--ui-text) 2%, transparent);
 }
 
-.stats-tile__value {
-	color: var(--ui-accent-text);
-	font-size: 28px;
-	line-height: 34px;
+.stats-atlas__svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.stats-atlas__grid-line {
+	stroke: var(--ui-line-strong);
+	stroke-width: 1;
+}
+
+.stats-atlas__grid {
+	opacity: 0.28;
+}
+
+.stats-atlas__area {
+	fill: var(--ui-text);
+	fill-opacity: 0.035;
+	stroke: var(--ui-text);
+	stroke-opacity: 0.16;
+	stroke-width: 1;
+	opacity: 0;
+	transition: opacity 320ms var(--ui-ease);
+}
+
+.stats-atlas.is-revealed .stats-atlas__area {
+	opacity: 1;
+}
+
+.stats-atlas__scale {
+	opacity: 0;
+	transition: opacity 320ms var(--ui-ease) 200ms;
+}
+
+.stats-atlas.is-revealed .stats-atlas__scale {
+	opacity: 1;
+}
+
+.stats-atlas__scale path {
+	fill: none;
+	stroke: var(--ui-line-strong);
+	stroke-width: 1;
+}
+
+.stats-atlas__scale-label {
+	fill: var(--ui-muted);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+/* The lines draw themselves in stop order when the dialog opens; the dots and names follow. */
+.stats-atlas__route {
+	fill: none;
+	stroke-width: 2;
+	stroke-opacity: 0.68;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: var(--len, 1);
+	stroke-dashoffset: var(--len, 0);
+	transition: stroke-dashoffset 640ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stats-atlas.is-revealed .stats-atlas__route {
+	stroke-dashoffset: 0;
+}
+
+.stats-atlas__station {
+	fill: var(--ui-text);
+	opacity: 0;
+	transform: scale(0.4);
+	transform-box: fill-box;
+	transform-origin: center;
+	transition: opacity 260ms var(--ui-ease), transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stats-atlas.is-revealed .stats-atlas__station {
+	opacity: 0.94;
+	transform: none;
+}
+
+/*
+ * A dense save has far more stations than could ever be labelled. The dot carries no name; a wider
+ * invisible hit circle reveals it on hover, with a ring so the right dot is obvious.
+ */
+.stats-atlas__hit {
+	fill: transparent;
+	pointer-events: all;
+}
+
+.stats-atlas__ring {
+	fill: none;
+	stroke: var(--ui-text);
+	stroke-width: 1.2;
+	opacity: 0;
+	transition: opacity 140ms var(--ui-ease);
+}
+
+.stats-atlas__node:hover .stats-atlas__ring {
+	opacity: 0.7;
+}
+
+.stats-atlas__tip {
+	position: absolute;
+	z-index: 2;
+	max-width: 240px;
+	padding: 3px 8px;
+	border: 1px solid var(--ui-line);
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ui-bg) 88%, transparent);
+	color: var(--ui-text);
+	font-size: 11px;
+	line-height: 16px;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+	transform: translate(-50%, -100%);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.stats-atlas__empty {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	margin: 0;
+	padding: 24px;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+	text-align: center;
+}
+
+.stats-ledger {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-width: 0;
+}
+
+.stats-ledger__row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 7px 0;
+	border-top: 1px solid var(--ui-line);
+}
+
+.stats-ledger__row:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.stats-ledger__label {
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.stats-ledger__value {
+	color: var(--ui-text-2);
+	font-size: 20px;
+	line-height: 24px;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }
 
-.stats-tile__label {
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 16px;
-	font-weight: 400;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
+.stats-ledger__row.is-primary {
+	padding-bottom: 12px;
 }
 
-.stats-section {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-
-.stats-section__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px 16px;
-}
-
-.stats-section__title {
-	margin: 0;
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 16px;
+.stats-ledger__row.is-primary .stats-ledger__label {
+	color: var(--ui-text-2);
 	font-weight: 700;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
 }
 
-.stats-modes {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
+.stats-ledger__row.is-primary .stats-ledger__value {
+	color: var(--ui-accent-text);
+	font-size: 38px;
+	line-height: 42px;
+	letter-spacing: -0.02em;
 }
 
-.stats-mode {
+.stats-table {
+	width: 100%;
+	flex: 0 0 auto;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-variant-numeric: tabular-nums;
+}
+
+.stats-table th,
+.stats-table td {
+	padding: 0 10px;
+	text-align: left;
+	white-space: nowrap;
 	overflow: hidden;
-	border: 1px solid var(--ui-line);
-	border-radius: var(--ui-radius-md);
-	background: color-mix(in srgb, var(--ui-text) 2.5%, transparent);
+	text-overflow: ellipsis;
 }
 
-.stats-mode__header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px 16px;
-	padding: 12px 16px;
+.stats-table thead th {
+	padding-bottom: 7px;
 	border-bottom: 1px solid var(--ui-line);
-	background: var(--ui-accent-softer);
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 400;
 }
 
-.stats-mode__name {
-	margin: 0;
+.stats-table thead th.is-numeric {
+	text-align: right;
+}
+
+.stats-table tbody th {
 	color: var(--ui-text);
 	font-size: 13px;
 	line-height: 18px;
 	font-weight: 700;
 }
 
-.stats-counts {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 16px;
-	color: var(--ui-muted);
-	font-size: 12px;
+.stats-table tbody td {
+	height: 40px;
+	border-top: 1px solid var(--ui-line);
+	color: var(--ui-text-2);
+	font-size: 13px;
 	line-height: 18px;
 }
 
-.stats-count {
-	white-space: nowrap;
-}
-
-.stats-count b {
-	margin-right: 4px;
-	color: var(--ui-text);
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-}
-
-.stats-records {
-	display: flex;
-	flex-direction: column;
-	padding: 2px 16px;
-}
-
-.stats-record {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	padding: 8px 0;
-	border-top: 1px solid var(--ui-line);
-}
-
-.stats-record:first-child {
+.stats-table tbody tr:first-child th,
+.stats-table tbody tr:first-child td {
 	border-top: 0;
 }
 
-.stats-record__text {
-	min-width: 0;
+.stats-table td.is-numeric {
+	text-align: right;
+	color: var(--ui-text);
+	font-weight: 700;
+}
+
+.stats-table__record {
 	display: flex;
-	flex-direction: column;
-	gap: 1px;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+	min-width: 0;
 }
 
-.stats-record__label {
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 15px;
-}
-
-.stats-record__name {
+.stats-table__record-name {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ui-text);
-	font-size: 13px;
-	line-height: 18px;
-	font-weight: 600;
-}
-
-.stats-record__value {
-	flex: 0 0 auto;
 	color: var(--ui-text-2);
 	font-size: 12px;
-	line-height: 18px;
-	font-variant-numeric: tabular-nums;
+	line-height: 16px;
+}
+
+.stats-table__record-value {
+	flex: 0 0 auto;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .stats-empty {
@@ -2974,6 +3105,16 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 	font-size: 13px;
 	line-height: 19px;
 	text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stats-atlas__route,
+	.stats-atlas__station,
+	.stats-atlas__area,
+	.stats-atlas__scale,
+	.stats-atlas__ring {
+		transition: none !important;
+	}
 }
 
 .overlay-toast {
@@ -3408,6 +3549,27 @@ body[data-view="dashboard"][data-theme="light"] .row__swatch {
 	scrollbar-color: var(--ui-line-strong) transparent;
 }
 
+/*
+ * The dispatch row only exists while a command is active. It grows in instead of snapping the table
+ * down; the negative top margin cancels the list gap while it is collapsed.
+ */
+#train-toast-dispatch-row {
+	max-height: 0;
+	margin-top: -6px;
+	overflow: hidden;
+	opacity: 0;
+	transition:
+		max-height 220ms var(--ui-ease),
+		margin-top 220ms var(--ui-ease),
+		opacity 160ms var(--ui-ease);
+}
+
+#train-toast-dispatch-row[data-open="true"] {
+	max-height: 40px;
+	margin-top: 0;
+	opacity: 1;
+}
+
 .train-toast__facts::-webkit-scrollbar {
 	width: 6px;
 }
@@ -3831,17 +3993,61 @@ body[data-theme="light"] .train-toast__mark {
 	}
 
 	.stats__body {
-		padding: 16px;
-		gap: 16px;
+		padding: 14px 16px 16px;
+		gap: 14px;
 	}
 
-	.stats-tile {
-		padding: 12px 14px;
+	/* The content is shorter than the screen; let the panel end where it ends. */
+	.stats {
+		height: auto;
+		max-height: calc(100vh - 24px);
 	}
 
-	.stats-tile__value {
+	.stats-hero {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 14px;
+	}
+
+	.stats-atlas {
+		height: 200px;
+	}
+
+	.stats-ledger {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0 14px;
+	}
+
+	.stats-ledger__row {
+		padding: 5px 0;
+	}
+
+	.stats-ledger__row.is-primary {
+		padding-bottom: 5px;
+	}
+
+	.stats-ledger__row.is-primary .stats-ledger__value {
 		font-size: 22px;
-		line-height: 28px;
+		line-height: 26px;
+	}
+
+	.stats-ledger__value {
+		font-size: 16px;
+		line-height: 20px;
+	}
+
+	/* The two record columns would squeeze the counts into nothing; the atlas already carries them. */
+	.stats-table {
+		table-layout: auto;
+	}
+
+	.stats-table col {
+		width: auto !important;
+	}
+
+	.stats-table thead th.is-record,
+	.stats-table td.is-record {
+		display: none;
 	}
 
 	.settings__row {
@@ -4829,6 +5035,7 @@ body.is-dragging-stop {
 
 	/* The fill still has to show progress; only the decorative motion stops. */
 	.train-toast,
+	#train-toast-dispatch-row,
 	.train-toast__dispatch,
 	.train-toast__chevron,
 	.train-hold__face,

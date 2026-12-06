@@ -598,6 +598,17 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		}
 	}
 
+	/**
+	 * Releases the driver's door toggle and lets the doors run shut.
+	 * <p>
+	 * A shunting train keeps whatever door state its driver last set. Freezing the session ends that
+	 * control, and a train that later despawns would otherwise leave every shutter it stopped at open,
+	 * because shunting doors are no longer closed by a scheduled block tick.
+	 */
+	public void releaseShuntDoors() {
+		doorTarget = false;
+	}
+
 	public final int getIndex(int car, int trainSpacing, boolean roundDown) {
 		return getIndex(getRailProgress(car, trainSpacing), roundDown);
 	}

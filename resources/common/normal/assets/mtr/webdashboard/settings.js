@@ -1,7 +1,7 @@
-import { t } from './i18n.js?v=111';
-import { ACCENTS, THEME_EVENT, getTheme, setAccent, setMode } from './theme.js?v=111';
-import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT } from './overlay-settings.js?v=111';
-import { getTrainSettings, setTrainSetting, TRAIN_EVENT } from './train-settings.js?v=111';
+import { t } from './i18n.js?v=114';
+import { ACCENTS, THEME_EVENT, getTheme, setAccent, setMode } from './theme.js?v=114';
+import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT } from './overlay-settings.js?v=114';
+import { getTrainSettings, setTrainSetting, TRAIN_EVENT } from './train-settings.js?v=114';
 
 let backdrop = null;
 let dialog = null;

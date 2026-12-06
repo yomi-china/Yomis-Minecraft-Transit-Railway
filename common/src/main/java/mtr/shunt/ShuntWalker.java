@@ -111,6 +111,19 @@ public class ShuntWalker {
 	}
 
 	public static Rail reverseRail(Map<BlockPos, Map<BlockPos, Rail>> rails, PathData pathData) {
+		return reverseRail(rails, pathData, false);
+	}
+
+	/**
+	 * Looks up the rail that runs from a path entry's end node back to its start node, i.e. the rail a train
+	 * would travel if it reversed.
+	 * <p>
+	 * A one-way track is stored as a second {@link Rail} whose type is {@link RailType#NONE}, so this is the
+	 * one place that decides whether a train may travel a track against its built direction. With
+	 * {@code ignoreOneWay} set the rail is returned whatever its type, which is what a siding's "ignore
+	 * one-way tracks" option asks for; the rail keeps its own type, so its speed limit and braking still apply.
+	 */
+	public static Rail reverseRail(Map<BlockPos, Map<BlockPos, Rail>> rails, PathData pathData, boolean ignoreOneWay) {
 		if (pathData == null) {
 			return null;
 		}
@@ -119,7 +132,7 @@ public class ShuntWalker {
 			return null;
 		}
 		final Rail rail = connections.get(pathData.startingPos);
-		return rail == null || rail.railType == RailType.NONE ? null : rail;
+		return rail == null || !ignoreOneWay && rail.railType == RailType.NONE ? null : rail;
 	}
 
 	public static double forwardAngleDeg(PathData pathData) {

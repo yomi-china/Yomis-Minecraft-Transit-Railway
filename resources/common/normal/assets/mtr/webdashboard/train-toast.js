@@ -1,4 +1,4 @@
-import { f, t } from './i18n.js?v=111';
+import { f, t } from './i18n.js?v=114';
 
 const HOLD_MS = 1200;
 const HOLD_DONE_MS = 1100;
@@ -669,8 +669,9 @@ function updateDispatch(train) {
     const effective = effectiveDispatch(train);
     const by = typeof train.dispatchBy === 'string' ? train.dispatchBy : '';
     const showRow = (effective.emergency !== 'none' || effective.hold) && by.length > 0;
-    if (nodes.dispatchRow && nodes.dispatchRow.hidden === showRow) {
-        nodes.dispatchRow.hidden = !showRow;
+    if (nodes.dispatchRow && nodes.dispatchRow.dataset.open !== (showRow ? 'true' : 'false')) {
+        nodes.dispatchRow.dataset.open = showRow ? 'true' : 'false';
+        nodes.dispatchRow.setAttribute('aria-hidden', showRow ? 'false' : 'true');
         toastSize = null;
     }
     if (showRow && nodes.dispatch) {

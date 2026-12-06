@@ -39,6 +39,12 @@ public class ShuntSession {
 	public int validateCounter;
 	public boolean syncDirty;
 
+	/**
+	 * Mirrors the siding's "ignore one-way tracks" option. Refreshed by {@link ShuntManager} every tick so a
+	 * change in the siding screen applies to a session that is already running.
+	 */
+	public boolean ignoreOneWay;
+
 	public ShuntSession(TrainServer train) {
 		this.train = train;
 	}
@@ -440,7 +446,9 @@ public class ShuntSession {
 			final PathData pathData = path.rails.get(i);
 			final Map<BlockPos, Rail> connections = rails.get(pathData.startingPos);
 			final Rail live = connections == null ? null : connections.get(pathData.getEndingPos());
-			if (live == null || live.railType == RailType.NONE) {
+			// A rail of type NONE is the reverse of a one-way track. It stops existing as "missing" only when
+			// the siding lets shunting ignore one-way directions; without the option it is a wall.
+			if (live == null || !ignoreOneWay && live.railType == RailType.NONE) {
 				path.truncateAfter(i);
 				if (pendingJunction != null && pendingJunction.pathIndex >= i) {
 					pendingJunction = null;
@@ -463,6 +471,9 @@ public class ShuntSession {
 		state = ShuntState.FROZEN;
 		train.setShuntState(ShuntState.FROZEN.ordinal());
 		train.shuntStop();
+		// Nobody is driving the doors any more: let them close so the platform shutters follow instead of
+		// staying open if this train is later returned to its siding.
+		train.releaseShuntDoors();
 		pendingJunction = null;
 		frozenTicks = 0;
 		frozenStatusCounter = 0;
@@ -498,7 +509,7 @@ public class ShuntSession {
 
 		final double headLocal = Mth.clamp(headDistance - startOf.applyAsDouble(headIndex), 0, headData.rail.getLength());
 		final double headToEnd = headData.rail.getLength() - headLocal;
-		final Rail reversedHead = ShuntWalker.reverseRail(rails, headData);
+		final Rail reversedHead = ShuntWalker.reverseRail(rails, headData, ignoreOneWay);
 		if (reversedHead == null) {
 			return -1;
 		}
@@ -510,7 +521,7 @@ public class ShuntSession {
 		int index = headIndex - 1;
 		while (temp.tailDistance() < need && index >= 0) {
 			final PathData previous = source.get(index);
-			final Rail rail = ShuntWalker.reverseRail(rails, previous);
+			final Rail rail = ShuntWalker.reverseRail(rails, previous, ignoreOneWay);
 			if (rail == null) {
 				return -1;
 			}

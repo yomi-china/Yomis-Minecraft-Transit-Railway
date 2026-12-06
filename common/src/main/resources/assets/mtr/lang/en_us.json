@@ -911,6 +911,7 @@
 	"gui.mtr.debug_end_of_route": "END_OF_ROUTE",
 	"gui.mtr.debug_periodic": "PERIODIC",
 	"gui.mtr.shunt_mode": "Shunting mode",
+	"gui.mtr.shunt_ignore_one_way": "Ignore one-way tracks",
 	"gui.mtr.shunt_badge": "SHUNT  %s km/h",
 	"gui.mtr.shunt_hint": "%s Exit  %s Reverse",
 	"gui.mtr.shunt_hint_stopped": "%s Doors  %s Exit  %s Reverse",

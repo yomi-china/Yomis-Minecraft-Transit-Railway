@@ -36,7 +36,7 @@ final class WebDashboardFields {
 	private static final List<String> PLATFORM_FIELDS = List.of("name", "dwellTimeSeconds", "adcTimeSeconds", "psdDisplayMode");
 	private static final List<String> SIDING_FIELDS = List.of("name", "dwellTimeSeconds", "unlimitedTrains", "maxTrains", "isManual",
 			"maxManualSpeed", "enablePredictiveBraking", "enableDelayedAcceleration", "accelerationMetersPerSecondSquared",
-			"decelerationMetersPerSecondSquared");
+			"decelerationMetersPerSecondSquared", "shuntMode", "shuntIgnoreOneWay");
 
 	/**
 	 * The in-game saved rail editor only accepts a number this long, and a longer one cannot be read back
@@ -309,6 +309,18 @@ final class WebDashboardFields {
 		}
 		final int dwellTime = setDwell ? readHalfSeconds(body, "dwellTimeSeconds") : oldDwellTime;
 
+		// Shunting only exists for a siding whose vehicles are manually driven, which is the pair the in-game
+		// siding screen writes: it stores the switch as "manual AND shunt". A request that asks for shunting on
+		// an automatic siding is honoured as "off" rather than stored in a state the game never produces.
+		final boolean requestedShuntMode = has(body, "shuntMode") ? readBoolean(body, "shuntMode") : siding.getShuntMode();
+		final boolean shuntMode = requestedShuntMode && manual;
+		if (requestedShuntMode && !manual) {
+			warnings.add("shunting is only available on a drivable siding, so it was turned off");
+		}
+		// The one-way override is a sub-option of shunting. It is stored on its own so that turning shunting
+		// off and on again does not silently drop it, exactly like the in-game screen.
+		final boolean shuntIgnoreOneWay = has(body, "shuntIgnoreOneWay") ? readBoolean(body, "shuntIgnoreOneWay") : siding.getShuntIgnoreOneWay();
+
 		siding.setEnablePredictiveBraking(predictiveBraking);
 		siding.setEnableDelayedAcceleration(delayedAcceleration);
 
@@ -317,6 +329,16 @@ final class WebDashboardFields {
 		final boolean clearTrains = acceleration != oldAcceleration || deceleration != oldDeceleration || manual != oldManual
 				|| maxManualSpeed != oldMaxManualSpeed || dwellTime != oldDwellTime;
 		siding.setUnlimitedTrains(unlimitedTrains, maxTrains, manual, maxManualSpeed, predictiveBraking, acceleration, deceleration, dwellTime, clearTrains, sendPacket);
+
+		// Their own update keys, so the setUnlimitedTrains payloads above are untouched and a page that only
+		// writes the driving parameters can never clear the shunting settings. Only a real change is
+		// broadcast, so a save that leaves them alone sends no extra packet.
+		if (shuntMode != siding.getShuntMode()) {
+			siding.setShuntMode(shuntMode, sendPacket);
+		}
+		if (shuntIgnoreOneWay != siding.getShuntIgnoreOneWay()) {
+			siding.setShuntIgnoreOneWay(shuntIgnoreOneWay, sendPacket);
+		}
 
 		if (setName) {
 			changed.add("name");
@@ -348,6 +370,12 @@ final class WebDashboardFields {
 		}
 		if (has(body, "decelerationMetersPerSecondSquared")) {
 			changed.add("decelerationMetersPerSecondSquared");
+		}
+		if (has(body, "shuntMode")) {
+			changed.add("shuntMode");
+		}
+		if (has(body, "shuntIgnoreOneWay")) {
+			changed.add("shuntIgnoreOneWay");
 		}
 	}
 

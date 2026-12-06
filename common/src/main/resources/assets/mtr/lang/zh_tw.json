@@ -898,6 +898,7 @@
 	"gui.mtr.debug_end_of_route": "到達路綫終點",
 	"gui.mtr.debug_periodic": "定期狀態",
 	"gui.mtr.shunt_mode": "調車模式",
+	"gui.mtr.shunt_ignore_one_way": "無視單向軌道",
 	"gui.mtr.shunt_badge": "調車  %s km/h",
 	"gui.mtr.shunt_hint": "%s 退出  %s 換向",
 	"gui.mtr.shunt_hint_stopped": "%s 開門  %s 退出  %s 換向",

@@ -841,6 +841,7 @@
 	"gui.mtr.debug_end_of_route": "Достигнут конец маршрута",
 	"gui.mtr.debug_periodic": "Периодический статус",
 	"gui.mtr.shunt_mode": "Маневровый режим",
+	"gui.mtr.shunt_ignore_one_way": "Игнорировать односторонние пути",
 	"gui.mtr.shunt_badge": "МАНЕВРЫ  %s км/ч",
 	"gui.mtr.shunt_hint": "%s Выход  %s Реверс",
 	"gui.mtr.shunt_hint_stopped": "%s Двери  %s Выход  %s Реверс",

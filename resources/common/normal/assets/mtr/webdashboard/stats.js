@@ -1,9 +1,14 @@
 // Controller for the statistics dialog. Every figure is aggregated from the world the dashboard has
 // already loaded, so opening the dialog never asks the server to scan anything.
+//
+// The panel is built around the network itself: stations are placed from their platforms' world
+// coordinates and every route is drawn in stop order, so the map is the player's own layout drawn as a
+// signal diagram. The figures sit beside it as a departure board and a per-mode table.
 
-import { f, t } from './i18n.js?v=111';
-import { MODES, formatName } from './lists.js?v=111';
+import { f, t } from './i18n.js?v=114';
+import { MODES, formatName } from './lists.js?v=114';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const countFormatter = new Intl.NumberFormat();
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -20,6 +25,7 @@ let getSnapshot = () => ({ world: null, index: null });
 let isOpen = false;
 let lastFocus = null;
 let closeTimer = 0;
+let revealFrame = 0;
 
 function buildText(tag, className, text) {
 	const element = document.createElement(tag);
@@ -60,16 +66,6 @@ function longer(current, candidate) {
 	return candidate.name < current.name ? candidate : current;
 }
 
-function shorter(current, candidate) {
-	if (!current) {
-		return candidate;
-	}
-	if (candidate.length !== current.length) {
-		return candidate.length < current.length ? candidate : current;
-	}
-	return candidate.name < current.name ? candidate : current;
-}
-
 /** @returns {Array<object>} one record per transport mode, skipping modes with nothing to count. */
 function collectModes(world, index) {
 	const modes = new Map(MODES.map(mode => [mode, {
@@ -78,10 +74,7 @@ function collectModes(world, index) {
 		sidings: index.modeCounts.sidings.get(mode) || 0,
 		tracks: 0,
 		longestPlatform: null,
-		shortestPlatform: null,
-		longestSiding: null,
-		shortestSiding: null,
-		longestTrack: null
+		longestSiding: null
 	}]));
 
 	const railStats = world.railStats || {};
@@ -91,7 +84,6 @@ function collectModes(world, index) {
 			return;
 		}
 		record.tracks = Number(rails.count) || 0;
-		record.longestTrack = Number.isFinite(rails.longest) ? rails.longest : null;
 	});
 
 	(world.platforms || []).forEach(platform => {
@@ -99,9 +91,10 @@ function collectModes(world, index) {
 		if (!record || !Number.isFinite(platform.length)) {
 			return;
 		}
-		const candidate = { length: platform.length, name: platformLabel(platform, index) };
-		record.longestPlatform = longer(record.longestPlatform, candidate);
-		record.shortestPlatform = shorter(record.shortestPlatform, candidate);
+		record.longestPlatform = longer(record.longestPlatform, {
+			length: platform.length,
+			name: platformLabel(platform, index)
+		});
 	});
 
 	(world.sidings || []).forEach(siding => {
@@ -109,86 +102,354 @@ function collectModes(world, index) {
 		if (!record || !Number.isFinite(siding.railLength)) {
 			return;
 		}
-		const candidate = { length: siding.railLength, name: sidingLabel(siding, index) };
-		record.longestSiding = longer(record.longestSiding, candidate);
-		record.shortestSiding = shorter(record.shortestSiding, candidate);
+		record.longestSiding = longer(record.longestSiding, {
+			length: siding.railLength,
+			name: sidingLabel(siding, index)
+		});
 	});
 
 	return Array.from(modes.values()).filter(record => record.platforms > 0 || record.sidings > 0 || record.tracks > 0);
 }
 
-function buildTile(value, labelKey) {
-	const tile = document.createElement('div');
-	tile.className = 'stats-tile';
-	tile.append(
-		buildText('span', 'stats-tile__value', countFormatter.format(value)),
-		buildText('span', 'stats-tile__label', t(labelKey))
-	);
-	return tile;
+/* ------------------------------------------------------------------ the atlas */
+
+/**
+ * One point per station. Platforms carry the real world position of the stop, so their average is a
+ * better anchor than the area corners (which are (0,0) for a station that was never given an area).
+ * @returns {Map<string, {id: string, x: number, z: number, name: string, platforms: number}>}
+ */
+function stationCenters(world) {
+	const sums = new Map();
+	let platformCount = new Map();
+	(world.platforms || []).forEach(platform => {
+		const stationId = platform.stationId == null ? null : String(platform.stationId);
+		if (stationId == null || !Number.isFinite(platform.midX) || !Number.isFinite(platform.midZ)) {
+			return;
+		}
+		const entry = sums.get(stationId) || { x: 0, z: 0, n: 0 };
+		entry.x += platform.midX;
+		entry.z += platform.midZ;
+		entry.n += 1;
+		sums.set(stationId, entry);
+	});
+
+	const points = new Map();
+	(world.stations || []).forEach(station => {
+		const id = String(station.id);
+		const sum = sums.get(id);
+		let x = null;
+		let z = null;
+		if (sum && sum.n > 0) {
+			x = sum.x / sum.n;
+			z = sum.z / sum.n;
+		} else if (station.corner1 && station.corner2) {
+			const c1 = station.corner1;
+			const c2 = station.corner2;
+			if (c1.x !== 0 || c1.z !== 0 || c2.x !== 0 || c2.z !== 0) {
+				x = (c1.x + c2.x) / 2;
+				z = (c1.z + c2.z) / 2;
+			}
+		}
+		if (x == null || !Number.isFinite(x) || !Number.isFinite(z)) {
+			return;
+		}
+		let area = null;
+		const c1 = station.corner1;
+		const c2 = station.corner2;
+		if (c1 && c2 && (c1.x !== 0 || c1.z !== 0 || c2.x !== 0 || c2.z !== 0)) {
+			area = {
+				x1: Math.min(c1.x, c2.x),
+				z1: Math.min(c1.z, c2.z),
+				x2: Math.max(c1.x, c2.x),
+				z2: Math.max(c1.z, c2.z)
+			};
+		}
+		points.set(id, {
+			id,
+			x,
+			z,
+			area,
+			name: formatName(station.name) || t('untitled'),
+			platforms: sum ? sum.n : 0
+		});
+	});
+	return points;
 }
 
-function buildCount(value, labelKey) {
-	const count = document.createElement('span');
-	count.className = 'stats-count';
-	const number = document.createElement('b');
-	number.textContent = countFormatter.format(value);
-	count.append(number, document.createTextNode(t(labelKey)));
-	return count;
+/** @returns {Array<{d: string, color: string, name: string}>} one polyline per route, in stop order. */
+function routePaths(world, index, centers, dark) {
+	const paths = [];
+	(world.routes || []).forEach(route => {
+		const stops = Array.isArray(route.platformIds) ? route.platformIds : [];
+		const points = [];
+		stops.forEach(entry => {
+			const platformId = entry && typeof entry === 'object' ? (entry.platformId ?? entry.id) : entry;
+			const platform = platformId == null || !index.platformById ? null : index.platformById.get(String(platformId));
+			const point = platform && platform.stationId != null ? centers.get(String(platform.stationId)) : null;
+			if (!point) {
+				return;
+			}
+			if (points.length > 0 && points[points.length - 1].id === point.id) {
+				return;
+			}
+			points.push(point);
+		});
+		if (points.length < 2) {
+			return;
+		}
+		paths.push({ points, color: readableRouteColor(route.color, dark), name: formatName(route.name) || t('untitled') });
+	});
+	return paths;
 }
 
-function buildCounts(totals) {
-	const counts = document.createElement('div');
-	counts.className = 'stats-counts';
-	counts.append(
-		buildCount(totals.platforms, 'sectionPlatforms'),
-		buildCount(totals.sidings, 'sectionSidings'),
-		buildCount(totals.tracks, 'statsTracks')
-	);
-	return counts;
+/** Near-black or near-white route colours have to be pulled toward the card, or the line disappears. */
+function readableRouteColor(value, dark) {
+	const color = Number(value) || 0;
+	if (!color) {
+		return 'var(--ui-accent-text)';
+	}
+	let r = (color >> 16) & 255;
+	let g = (color >> 8) & 255;
+	let b = color & 255;
+	const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	if (dark && luminance < 46) {
+		r = blend(r, 255, 0.55);
+		g = blend(g, 255, 0.55);
+		b = blend(b, 255, 0.55);
+	} else if (!dark && luminance > 205) {
+		r = blend(r, 0, 0.42);
+		g = blend(g, 0, 0.42);
+		b = blend(b, 0, 0.42);
+	}
+	return 'rgb(' + r + ',' + g + ',' + b + ')';
 }
 
-function buildRecord(labelKey, entry) {
-	const row = document.createElement('div');
-	row.className = 'stats-record';
+function blend(from, to, amount) {
+	return Math.round(from + (to - from) * amount);
+}
 
-	const text = document.createElement('div');
-	text.className = 'stats-record__text';
-	text.appendChild(buildText('span', 'stats-record__label', t(labelKey)));
-	if (entry && entry.name) {
-		const name = buildText('span', 'stats-record__name', entry.name);
-		name.title = entry.name;
-		text.appendChild(name);
+function svgNode(tag, attributes) {
+	const node = document.createElementNS(SVG_NS, tag);
+	Object.keys(attributes).forEach(key => node.setAttribute(key, attributes[key]));
+	return node;
+}
+
+function buildAtlas(world, index, width, height) {
+	const centers = stationCenters(world);
+	const stations = Array.from(centers.values());
+	if (stations.length === 0) {
+		return buildText('p', 'stats-atlas__empty', t('statsAtlasEmpty'));
 	}
 
-	row.append(text, buildText('span', 'stats-record__value', entry ? formatLength(entry.length) : '—'));
-	return row;
+	let minX = Infinity;
+	let maxX = -Infinity;
+	let minZ = Infinity;
+	let maxZ = -Infinity;
+	stations.forEach(point => {
+		minX = Math.min(minX, point.x);
+		maxX = Math.max(maxX, point.x);
+		minZ = Math.min(minZ, point.z);
+		maxZ = Math.max(maxZ, point.z);
+	});
+	const spanX = Math.max(1, maxX - minX);
+	const spanZ = Math.max(1, maxZ - minZ);
+	const scale = Math.min((width - 32) / spanX, (height - 32) / spanZ);
+	const centerX = (minX + maxX) / 2;
+	const centerZ = (minZ + maxZ) / 2;
+	const project = point => [
+		width / 2 + (point.x - centerX) * scale,
+		height / 2 + (point.z - centerZ) * scale
+	];
+
+	const dark = typeof document !== 'undefined' && document.body.dataset.theme !== 'light';
+	const routes = routePaths(world, index, centers, dark);
+
+	const svg = svgNode('svg', {
+		class: 'stats-atlas__svg',
+		viewBox: '0 0 ' + width + ' ' + height,
+		role: 'img',
+		'aria-label': f('statsAtlasAria', stations.length, (world.routes || []).length)
+	});
+
+	const grid = svgNode('pattern', { id: 'stats-atlas-grid', width: 24, height: 24, patternUnits: 'userSpaceOnUse' });
+	grid.append(svgNode('path', { d: 'M24 0H0V24', fill: 'none', class: 'stats-atlas__grid-line' }));
+	svg.append(grid);
+	svg.append(svgNode('rect', { width, height, fill: 'url(#stats-atlas-grid)', class: 'stats-atlas__grid' }));
+
+	// Station areas first: they are the player's own footprints, and they anchor the lines in real geography.
+	stations.forEach(station => {
+		if (!station.area) {
+			return;
+		}
+		const [x, y] = project({ x: station.area.x1, z: station.area.z1 });
+		const [x2, y2] = project({ x: station.area.x2, z: station.area.z2 });
+		svg.append(svgNode('rect', {
+			x: x.toFixed(1),
+			y: y.toFixed(1),
+			width: Math.max(2, x2 - x).toFixed(1),
+			height: Math.max(2, y2 - y).toFixed(1),
+			class: 'stats-atlas__area'
+		}));
+	});
+
+	routes.forEach((route, routeIndex) => {
+		const d = route.points
+			.map((point, pointIndex) => {
+				const [x, y] = project(point);
+				return (pointIndex === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1);
+			})
+			.join('');
+		const path = svgNode('path', {
+			d,
+			class: 'stats-atlas__route',
+			stroke: route.color
+		});
+		const title = svgNode('title', {});
+		title.textContent = route.name;
+		path.append(title);
+		path.style.transitionDelay = Math.min(routeIndex * 45, 280) + 'ms';
+		svg.append(path);
+	});
+
+	stations.forEach(station => {
+		const [x, y] = project(station);
+		const radius = 3.4 + Math.min(6, station.platforms) * 0.6;
+		const node = svgNode('g', { class: 'stats-atlas__node' });
+		const ring = svgNode('circle', {
+			cx: x.toFixed(1),
+			cy: y.toFixed(1),
+			r: (radius + 3.5).toFixed(1),
+			class: 'stats-atlas__ring'
+		});
+		const dot = svgNode('circle', {
+			cx: x.toFixed(1),
+			cy: y.toFixed(1),
+			r: radius.toFixed(1),
+			class: 'stats-atlas__station'
+		});
+		const hit = svgNode('circle', {
+			cx: x.toFixed(1),
+			cy: y.toFixed(1),
+			r: 12,
+			class: 'stats-atlas__hit'
+		});
+		hit.dataset.name = station.name;
+		node.append(ring, dot, hit);
+		svg.append(node);
+	});
+
+	// Scale bar: a map needs one, and it answers "how big is this network" without a number in the board.
+	const targetPixels = 92;
+	const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+	const blockStep = steps.find(step => step * scale >= targetPixels) || steps[steps.length - 1];
+	const barWidth = blockStep * scale;
+	if (barWidth >= 36 && barWidth <= width - 40) {
+		const barX = 16;
+		const barY = height - 16;
+		const bar = svgNode('g', { class: 'stats-atlas__scale' });
+		bar.append(svgNode('path', {
+			d: 'M' + barX + ' ' + barY + 'h' + barWidth.toFixed(1) + 'M' + barX + ' ' + (barY - 4) + 'v4M'
+				+ (barX + barWidth).toFixed(1) + ' ' + (barY - 4) + 'v4'
+		}));
+		const caption = svgNode('text', { x: barX, y: barY - 8, class: 'stats-atlas__scale-label' });
+		caption.textContent = f('statsLength', String(blockStep));
+		bar.append(caption);
+		svg.append(bar);
+	}
+
+	return svg;
 }
 
-function buildModeCard(record) {
-	const card = document.createElement('article');
-	card.className = 'stats-mode';
+/* ------------------------------------------------------------------ the figures */
 
-	const header = document.createElement('header');
-	header.className = 'stats-mode__header';
-	header.append(buildText('h4', 'stats-mode__name', t('mode' + record.mode)), buildCounts({
-		platforms: record.platforms,
-		sidings: record.sidings,
-		tracks: record.tracks
-	}));
-
-	const records = document.createElement('div');
-	records.className = 'stats-records';
-	records.append(
-		buildRecord('statsLongestPlatform', record.longestPlatform),
-		buildRecord('statsShortestPlatform', record.shortestPlatform),
-		buildRecord('statsLongestSiding', record.longestSiding),
-		buildRecord('statsShortestSiding', record.shortestSiding),
-		buildRecord('statsLongestTrack', record.longestTrack == null ? null : { length: record.longestTrack })
-	);
-
-	card.append(header, records);
-	return card;
+function buildLedger(totals) {
+	const board = document.createElement('div');
+	board.className = 'stats-ledger';
+	[
+		['statsTrackSegments', totals.tracks, true],
+		['tabStations', totals.stations, false],
+		['sectionPlatforms', totals.platforms, false],
+		['tabRoutes', totals.routes, false],
+		['tabDepots', totals.depots, false],
+		['sectionSidings', totals.sidings, false]
+	].forEach(([key, value, primary]) => {
+		const row = document.createElement('div');
+		row.className = 'stats-ledger__row' + (primary ? ' is-primary' : '');
+		row.append(
+			buildText('span', 'stats-ledger__label', t(key)),
+			buildText('b', 'stats-ledger__value', countFormatter.format(value))
+		);
+		board.append(row);
+	});
+	return board;
 }
+
+function buildRecord(entry) {
+	const cell = document.createElement('span');
+	cell.className = 'stats-table__record';
+	if (!entry) {
+		cell.append(buildText('span', 'stats-table__record-name', '—'));
+		return cell;
+	}
+	const name = buildText('span', 'stats-table__record-name', entry.name);
+	name.title = entry.name;
+	cell.append(name, buildText('span', 'stats-table__record-value', formatLength(entry.length)));
+	return cell;
+}
+
+function buildTable(modes) {
+	const table = document.createElement('table');
+	table.className = 'stats-table';
+
+	const colgroup = document.createElement('colgroup');
+	[18, 9, 9, 10, 27, 27].forEach(percent => {
+		const col = document.createElement('col');
+		col.style.width = percent + '%';
+		colgroup.append(col);
+	});
+	table.append(colgroup);
+
+	const head = table.createTHead();
+	const headRow = head.insertRow();
+	['statsTransport', 'sectionPlatforms', 'sectionSidings', 'statsTrackSegments', 'statsLongestPlatform', 'statsLongestSiding']
+		.forEach((key, column) => {
+			const cell = document.createElement('th');
+			cell.scope = 'col';
+			cell.className = column === 0 ? '' : column < 4 ? 'is-numeric' : 'is-record';
+			cell.textContent = t(key);
+			headRow.append(cell);
+		});
+
+	const body = table.createTBody();
+	modes.forEach(record => {
+		const row = body.insertRow();
+		const name = document.createElement('th');
+		name.scope = 'row';
+		name.textContent = t('mode' + record.mode);
+		row.append(name);
+
+		[record.platforms, record.sidings, record.tracks].forEach((value, column) => {
+			const cell = row.insertCell();
+			cell.className = 'is-numeric';
+			cell.textContent = countFormatter.format(value);
+			if (column === 2) {
+				cell.classList.add('stats-table__tracks');
+			}
+		});
+
+		const platform = row.insertCell();
+		platform.className = 'is-record';
+		platform.append(buildRecord(record.longestPlatform));
+
+		const siding = row.insertCell();
+		siding.className = 'is-record';
+		siding.append(buildRecord(record.longestSiding));
+	});
+
+	return table;
+}
+
+/* ------------------------------------------------------------------ the dialog */
 
 function render(world, index) {
 	if (!el.body) {
@@ -199,39 +460,95 @@ function render(world, index) {
 		return;
 	}
 
-	const summary = document.createElement('div');
-	summary.className = 'stats-summary';
-	summary.append(
-		buildTile((world.stations || []).length, 'tabStations'),
-		buildTile((world.routes || []).length, 'tabRoutes'),
-		buildTile((world.depots || []).length, 'tabDepots')
-	);
-
 	const modes = collectModes(world, index);
-	if (modes.length === 0) {
-		el.body.replaceChildren(summary, buildText('p', 'stats-empty', t('statsEmpty')));
+	const totals = {
+		stations: (world.stations || []).length,
+		routes: (world.routes || []).length,
+		depots: (world.depots || []).length,
+		platforms: 0,
+		sidings: 0,
+		tracks: 0
+	};
+	modes.forEach(record => {
+		totals.platforms += record.platforms;
+		totals.sidings += record.sidings;
+		totals.tracks += record.tracks;
+	});
+
+	if (totals.stations === 0 && totals.routes === 0 && totals.platforms === 0) {
+		el.body.replaceChildren(buildText('p', 'stats-empty', t('statsEmpty')));
 		return;
 	}
 
-	const totals = modes.reduce((sum, record) => {
-		sum.platforms += record.platforms;
-		sum.sidings += record.sidings;
-		sum.tracks += record.tracks;
-		return sum;
-	}, { platforms: 0, sidings: 0, tracks: 0 });
+	const atlas = document.createElement('div');
+	atlas.className = 'stats-atlas';
+	const hero = document.createElement('div');
+	hero.className = 'stats-hero';
+	hero.append(atlas, buildLedger(totals));
 
-	const head = document.createElement('div');
-	head.className = 'stats-section__head';
-	head.append(buildText('h3', 'stats-section__title', t('statsByMode')), buildCounts(totals));
+	const children = [hero];
+	if (modes.length > 0) {
+		children.push(buildTable(modes));
+	}
+	el.body.replaceChildren(...children);
 
-	const section = document.createElement('section');
-	section.className = 'stats-section';
-	const list = document.createElement('div');
-	list.className = 'stats-modes';
-	list.append(...modes.map(buildModeCard));
-	section.append(head, list);
+	const box = atlas.getBoundingClientRect();
+	const width = Math.round(box.width) > 80 ? Math.round(box.width) : 520;
+	const height = Math.round(box.height) > 80 ? Math.round(box.height) : 330;
+	atlas.append(buildAtlas(world, index, width, height));
 
-	el.body.replaceChildren(summary, section);
+	// Names are hover-only: a dense save has more stations than the panel could ever label.
+	const tip = document.createElement('div');
+	tip.className = 'stats-atlas__tip';
+	tip.hidden = true;
+	atlas.append(tip);
+	atlas.addEventListener('pointerover', event => {
+		const hit = event.target && event.target.closest ? event.target.closest('.stats-atlas__hit') : null;
+		if (hit) {
+			showStationTip(atlas, tip, hit);
+		}
+	});
+	atlas.addEventListener('pointerout', event => {
+		if (event.target && event.target.classList && event.target.classList.contains('stats-atlas__hit')) {
+			tip.hidden = true;
+		}
+	});
+
+	// Path lengths are only known once the SVG is live; the draw-in needs them as dash lengths.
+	atlas.querySelectorAll('.stats-atlas__route').forEach(path => {
+		path.style.setProperty('--len', path.getTotalLength().toFixed(1));
+	});
+
+	revealAtlas(atlas);
+}
+
+function showStationTip(atlas, tip, hit) {
+	const cx = Number(hit.getAttribute('cx'));
+	const cy = Number(hit.getAttribute('cy'));
+	tip.textContent = hit.dataset.name || '';
+	tip.hidden = false;
+	const panelWidth = atlas.clientWidth || 0;
+	const tipWidth = tip.offsetWidth || 0;
+	const margin = tipWidth / 2 + 6;
+	const left = Math.min(Math.max(cx, margin), Math.max(margin, panelWidth - margin));
+	tip.style.left = left.toFixed(1) + 'px';
+	tip.style.top = Math.max(18, cy - 8).toFixed(1) + 'px';
+}
+
+function revealAtlas(atlas) {
+	if (typeof requestAnimationFrame !== 'function') {
+		atlas.classList.add('is-revealed');
+		return;
+	}
+	const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	if (reduced) {
+		atlas.classList.add('is-revealed');
+		return;
+	}
+	cancelAnimationFrame(revealFrame);
+	revealFrame = requestAnimationFrame(() => {
+		revealFrame = requestAnimationFrame(() => atlas.classList.add('is-revealed'));
+	});
 }
 
 function focusables() {
@@ -279,8 +596,9 @@ function open() {
 	lastFocus = document.activeElement;
 	clearTimeout(closeTimer);
 	const snapshot = getSnapshot();
-	render(snapshot.world, snapshot.index);
+	// Unhide before rendering: the atlas is measured from its box, and a display:none box measures 0.
 	el.backdrop.hidden = false;
+	render(snapshot.world, snapshot.index);
 	el.trigger?.setAttribute('aria-expanded', 'true');
 	const show = () => {
 		el.backdrop.classList.add('is-open');
@@ -298,6 +616,7 @@ function close() {
 		return;
 	}
 	isOpen = false;
+	cancelAnimationFrame(revealFrame);
 	el.backdrop.classList.remove('is-open');
 	el.trigger?.setAttribute('aria-expanded', 'false');
 	clearTimeout(closeTimer);

@@ -841,6 +841,7 @@
 	"gui.mtr.debug_end_of_route": "Fin de la ruta alcanzado",
 	"gui.mtr.debug_periodic": "Estado periódico",
 	"gui.mtr.shunt_mode": "Modo de maniobras",
+	"gui.mtr.shunt_ignore_one_way": "Ignorar vías de sentido único",
 	"gui.mtr.shunt_badge": "MANIOBRAS  %s km/h",
 	"gui.mtr.shunt_hint": "%s Salir  %s Invertir",
 	"gui.mtr.shunt_hint_stopped": "%s Puertas  %s Salir  %s Invertir",

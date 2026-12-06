@@ -841,6 +841,7 @@
 	"gui.mtr.debug_end_of_route": "路線の終点に到達",
 	"gui.mtr.debug_periodic": "定期状態",
 	"gui.mtr.shunt_mode": "入換モード",
+	"gui.mtr.shunt_ignore_one_way": "一方通行を無視",
 	"gui.mtr.shunt_badge": "入換  %s km/h",
 	"gui.mtr.shunt_hint": "%s 終了  %s 逆転",
 	"gui.mtr.shunt_hint_stopped": "%s ドア  %s 終了  %s 逆転",
