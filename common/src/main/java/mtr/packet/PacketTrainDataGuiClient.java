@@ -446,6 +446,13 @@ public class PacketTrainDataGuiClient extends PacketTrainDataBase {
 		}
 	}
 
+	public static void sendHornC2S(boolean start, float maxSeconds) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeBoolean(start);
+		packet.writeFloat(maxSeconds);
+		RegistryClient.sendToServer(PACKET_TRAIN_HORN, packet);
+	}
+
 	public static void sendShuntActionC2S(long trainId, int action) {
 		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
 		packet.writeLong(trainId);

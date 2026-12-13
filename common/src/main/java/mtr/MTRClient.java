@@ -10,6 +10,7 @@ import mtr.block.BlockPIDSSingleArrival1;
 import mtr.block.BlockTactileMap;
 import mtr.client.ClientData;
 import mtr.client.Config;
+import mtr.client.HornClient;
 import mtr.client.IDrawing;
 import mtr.client.NetworkAudioPlayer;
 import mtr.data.Depot;
@@ -330,20 +331,28 @@ public class MTRClient implements IPacket {
 		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_JUNCTION, packet -> PacketTrainDataGuiClient.receiveShuntJunctionS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_CLEAR, packet -> PacketTrainDataGuiClient.receiveShuntClearS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_STATUS, packet -> PacketTrainDataGuiClient.receiveShuntStatusS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_TRAIN_HORN, packet -> HornClient.receiveHornS2C(packet.readLong(), packet.readBoolean()));
 
 		RegistryClient.registerKeyBinding(KeyMappings.LIFT_MENU);
 
 		RegistryUtilitiesClient.registerClientTickEvent(minecraft -> {
-			if (minecraft.level == null && NetworkAudioPlayer.isPlaying()) {
-				NetworkAudioPlayer.stopAll();
+			if (minecraft.level == null) {
+				if (NetworkAudioPlayer.isPlaying()) {
+					NetworkAudioPlayer.stopAll();
+				}
+				HornClient.clear();
 			}
 		});
-		RegistryUtilitiesClient.registerClientStoppingEvent(minecraft -> NetworkAudioPlayer.stopAll());
+		RegistryUtilitiesClient.registerClientStoppingEvent(minecraft -> {
+			NetworkAudioPlayer.stopAll();
+			HornClient.clear();
+		});
 
 		if (!Keys.LIFTS_ONLY) {
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_ACCELERATE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_BRAKE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_TOGGLE_DOORS);
+			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_HORN);
 			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_TOGGLE);
 			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_REVERSE);
 			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_CONFIRM);

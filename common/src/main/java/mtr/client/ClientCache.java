@@ -289,7 +289,7 @@ public class ClientCache extends DataCache implements IGui {
 	}
 
 	public DynamicResource getExitSignLetter(String exitLetter, String exitNumber, int backgroundColor) {
-		return getResource(String.format("exit_sign_letter_%s_%s", exitLetter, exitNumber), () -> RouteMapGenerator.generateExitSignLetter(exitLetter, exitNumber, backgroundColor), DefaultRenderingColor.TRANSPARENT);
+		return getResource(String.format("exit_sign_letter_%s_%s_%s", exitLetter, exitNumber, backgroundColor), () -> RouteMapGenerator.generateExitSignLetter(exitLetter, exitNumber, backgroundColor), DefaultRenderingColor.TRANSPARENT);
 	}
 
 	public DynamicResource getRouteSquare(int color, String routeName, IGui.HorizontalAlignment horizontalAlignment) {

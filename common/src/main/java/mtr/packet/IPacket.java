@@ -52,6 +52,8 @@ public interface IPacket {
 	ResourceLocation PACKET_SIGN_TYPES = new ResourceLocation(MTR.MOD_ID, "packet_sign_types");
 	ResourceLocation PACKET_DRIVE_TRAIN = new ResourceLocation(MTR.MOD_ID, "packet_drive_train");
 
+	ResourceLocation PACKET_TRAIN_HORN = new ResourceLocation(MTR.MOD_ID, "packet_train_horn");
+
 	// Server-authoritative train dispatch. The hold and dispatch packets only express intent; the
 	// result packet carries the outcome and current revision, and the state snapshot keeps nearby
 	// clients in sync with the server simulation.

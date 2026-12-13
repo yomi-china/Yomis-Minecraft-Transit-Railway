@@ -595,6 +595,7 @@
 	"key.mtr.train_accelerate": "車輛加速",
 	"key.mtr.train_brake": "刹車",
 	"key.mtr.train_toggle_doors": "開關車門",
+	"key.mtr.train_horn": "列車鳴笛",
 	"options.mtr.anonymous": "匿名",
 	"options.mtr.dynamic_texture_resolution": "動態紋理分辨率（較高的數值可能崩潰！）",
 	"options.mtr.hide_special_rail_colors": "隱藏特別鐵軌顔色",

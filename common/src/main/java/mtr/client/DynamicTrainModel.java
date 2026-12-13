@@ -54,23 +54,25 @@ public class DynamicTrainModel extends ModelTrainBase implements IResourcePackCr
 	public DynamicTrainModel(JsonObject model, JsonObject properties, DoorAnimationType doorAnimationType) {
 		super(doorAnimationType, false);
 
+		final JsonObject resolvedModel = BbModelCompat.normalize(model, properties);
+
 		try {
-			final JsonObject resolution = model.getAsJsonObject("resolution");
+			final JsonObject resolution = resolvedModel.getAsJsonObject("resolution");
 			final int textureWidth = resolution.get("width").getAsInt();
 			final int textureHeight = resolution.get("height").getAsInt();
 
 			final ModelDataWrapper modelDataWrapper = new ModelDataWrapper(this, textureWidth, textureHeight);
 
 			final Map<String, ModelMapper> elementsByKey = new HashMap<>();
-			model.getAsJsonArray("elements").forEach(element -> elementsByKey.put(element.getAsJsonObject().get("uuid").getAsString(), new ModelMapper(modelDataWrapper)));
+			resolvedModel.getAsJsonArray("elements").forEach(element -> elementsByKey.put(element.getAsJsonObject().get("uuid").getAsString(), new ModelMapper(modelDataWrapper)));
 
 			final Map<String, String> uuidToParentString = new HashMap<>();
-			model.getAsJsonArray("outliner").forEach(element -> {
+			resolvedModel.getAsJsonArray("outliner").forEach(element -> {
 				final JsonObject elementObject = element.getAsJsonObject();
 				parts.put(elementObject.get("name").getAsString(), addChildren(elementObject, elementsByKey, uuidToParentString, modelDataWrapper));
 			});
 
-			model.getAsJsonArray("elements").forEach(element -> {
+			resolvedModel.getAsJsonArray("elements").forEach(element -> {
 				final JsonObject elementObject = element.getAsJsonObject();
 				final String uuid = elementObject.get("uuid").getAsString();
 				final ModelMapper child = elementsByKey.get(uuid);
@@ -92,7 +94,7 @@ public class DynamicTrainModel extends ModelTrainBase implements IResourcePackCr
 				getArrayFromValue(posTo, elementObject, "to", JsonElement::getAsDouble);
 
 				final double inflate = elementObject.has("inflate") ? elementObject.get("inflate").getAsDouble() : 0;
-				final boolean mirror = elementObject.has("shade") && !elementObject.get("shade").getAsBoolean();
+				final boolean mirror = BbModelCompat.isMirrored(elementObject);
 
 				child.texOffs(uvOffset[0], uvOffset[1]).addBox(
 						origin[0].floatValue() - posTo[0].floatValue(), origin[1].floatValue() - posTo[1].floatValue(), posFrom[2].floatValue() - origin[2].floatValue(),
@@ -214,11 +216,6 @@ public class DynamicTrainModel extends ModelTrainBase implements IResourcePackCr
 		return hasTextDisplaysCache;
 	}
 
-	/**
-	 * Lazily builds a per-render-stage description of the JSON parts. This has to be lazy: ANTE injects into the
-	 * constructor at TAIL and replaces {@code parts} / the parts array, and the resource pack creator may edit the
-	 * properties. The parts array identity is used as a cheap version fingerprint.
-	 */
 	private boolean ensurePrecomputed() {
 		if (precomputeUnsupported) {
 			return false;

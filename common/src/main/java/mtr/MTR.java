@@ -462,6 +462,7 @@ public class MTR implements IPacket {
 		Registry.registerNetworkReceiver(PACKET_UPDATE_LIFT_PASSENGER_POSITION, PacketTrainDataGuiServer::receiveUpdateLiftPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_UPDATE_ENTITY_SEAT_POSITION, PacketTrainDataGuiServer::receiveUpdateEntitySeatPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_DRIVE_TRAIN, PacketTrainDataGuiServer::receiveDriveTrainC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_HORN, PacketTrainDataGuiServer::receiveTrainHornC2S);
 		Registry.registerNetworkReceiver(PACKET_TRAIN_HOLD, PacketTrainDataGuiServer::receiveTrainHoldC2S);
 		Registry.registerNetworkReceiver(PACKET_TRAIN_DISPATCH, PacketTrainDataGuiServer::receiveTrainDispatchC2S);
 		Registry.registerNetworkReceiver(PACKET_SHUNT_ACTION, PacketTrainDataGuiServer::receiveShuntActionC2S);

@@ -115,6 +115,7 @@ public final class ClientData {
 		}
 
 		ShuntClient.tick();
+		HornClient.tick();
 	}
 
 	public static void writeRails(Minecraft client, FriendlyByteBuf packet) {

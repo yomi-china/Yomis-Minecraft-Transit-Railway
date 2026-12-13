@@ -643,6 +643,13 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return ridingEntities.contains(player.getUUID());
 	}
 
+	public final Vec3 getHeadPosition() {
+		if (path.isEmpty()) {
+			return Vec3.ZERO;
+		}
+		return getRoutePosition(0, spacing);
+	}
+
 	public final float getSpeed() {
 		return speed;
 	}
@@ -651,10 +658,6 @@ public abstract class Train extends NameColorDataBase implements IPacket {
 		return dispatchState;
 	}
 
-	/**
-	 * Applies a full server snapshot on the client. Snapshots are authoritative and already ordered,
-	 * so no revision comparison is done here.
-	 */
 	public final void applyDispatchSnapshot(TrainDispatchState.Phase phase, boolean hold, boolean emergencyDoorOpen,
 											boolean holdDoorOpen, boolean doorClosePending, double pathLimit,
 											int entryNextStopIndex, long revision, long updatedAtMillis, String updatedBy) {

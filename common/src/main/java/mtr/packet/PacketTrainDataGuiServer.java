@@ -529,6 +529,22 @@ public class PacketTrainDataGuiServer extends PacketTrainDataBase {
 		}
 	}
 
+	public static void receiveTrainHornC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
+		final boolean start = packet.readBoolean();
+		final float maxSeconds = packet.readFloat();
+		final RailwayData railwayData = RailwayData.getInstance(player.level());
+		if (railwayData != null) {
+			minecraftServer.execute(() -> railwayData.railwayDataDriveTrainModule.setHorn(player, start, maxSeconds));
+		}
+	}
+
+	public static void hornS2C(Level world, long trainId, boolean start) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(trainId);
+		packet.writeBoolean(start);
+		world.players().forEach(player -> Registry.sendToPlayer((ServerPlayer) player, PACKET_TRAIN_HORN, packet));
+	}
+
 	public static void receiveTrainHoldC2S(MinecraftServer minecraftServer, ServerPlayer player, FriendlyByteBuf packet) {
 		try {
 			final byte version = packet.readByte();
