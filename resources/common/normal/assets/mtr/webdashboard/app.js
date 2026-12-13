@@ -1,23 +1,24 @@
-import { t, f, applyTranslations } from './i18n.js?v=114';
-import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=114';
-import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld, trainAction } from './api.js?v=114';
-import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=114';
-import * as views from './views.js?v=114';
-import * as map from './map.js?v=114';
-import * as tracks from './tracks.js?v=114';
-import * as trains from './trains.js?v=114';
-import * as trainToast from './train-toast.js?v=114';
-import * as popover from './popover.js?v=114';
-import { CHILD_KINDS, contextFor } from './editor.js?v=114';
-import { hasOriginCorner } from './areafit.js?v=114';
-import * as welcome from './welcome.js?v=114';
-import { initSettings } from './settings.js?v=114';
-import { initStatistics } from './stats.js?v=114';
-import * as overlayToast from './overlay-toast.js?v=114';
-import { getTrainSettings, setTrainSetting } from './train-settings.js?v=114';
-import { createSearchBox } from './searchbox.js?v=114';
-import './theme.js?v=114';
-import './fx.js?v=114';
+import { t, f, applyTranslations } from './i18n.js?v=115';
+import { SessionError, SessionFailure, clearTokenFromUrl, fetchSession, fetchStatus, login, logout, readTokenFromUrl } from './session.js?v=115';
+import { DataErrorKind, DataFailure, fetchData, fetchMeta, patch, selectWorld, trainAction } from './api.js?v=115';
+import { EXPIRED_CODES, describe } from './errors.js?v=115';
+import { MODE_ALL, buildIndex, buildRows, compareByDisplayName } from './lists.js?v=115';
+import * as views from './views.js?v=115';
+import * as map from './map.js?v=115';
+import * as tracks from './tracks.js?v=115';
+import * as trains from './trains.js?v=115';
+import * as trainToast from './train-toast.js?v=115';
+import * as popover from './popover.js?v=115';
+import { CHILD_KINDS, contextFor } from './editor.js?v=115';
+import { hasOriginCorner } from './areafit.js?v=115';
+import * as welcome from './welcome.js?v=115';
+import { initSettings } from './settings.js?v=115';
+import { initStatistics } from './stats.js?v=115';
+import * as overlayToast from './overlay-toast.js?v=115';
+import { getTrainSettings, setTrainSetting } from './train-settings.js?v=115';
+import { createSearchBox } from './searchbox.js?v=115';
+import './theme.js?v=115';
+import './fx.js?v=115';
 
 const EDITABLE_KINDS = new Set(['station', 'route', 'depot']);
 
@@ -1181,13 +1182,14 @@ async function main() {
 			clearTokenFromUrl();
 			if (error instanceof SessionFailure && error.kind === SessionError.REJECTED) {
 				console.warn('[MTR-WebDashboard] the server refused the sign-in token:', error.message);
-				setStatus('offline', 'statusOffline');
-				setView('expired');
+				// A refused token is one of several distinct codes now; only the sign-in ones mean
+				// "expired". A cross-origin refusal, for example, is not an expiry.
+				showFailure(EXPIRED_CODES.has(error.code) ? 'expired' : 'offline', error);
 				await refreshServiceMeta();
 				return;
 			}
 			console.warn('[MTR-WebDashboard] sign-in could not complete:', error);
-			renderOffline();
+			renderOffline(error);
 			return;
 		}
 	}
@@ -1195,7 +1197,7 @@ async function main() {
 	try {
 		await enter(await fetchSession());
 	} catch (error) {
-		renderOffline();
+		renderOffline(error);
 	}
 }
 
@@ -1208,9 +1210,18 @@ async function enter(session) {
 	await refreshServiceMeta();
 }
 
-function renderOffline() {
+/** A failed bootstrap: keep the code, the stage and the technical facts on the page. */
+function renderOffline(error) {
 	setStatus('offline', 'statusOffline');
 	setView('offline');
+	welcome.setDiagnostic(describe(error));
+}
+
+/** A refused sign-in: same surface, different headline. */
+function showFailure(view, error) {
+	setStatus('offline', 'statusOffline');
+	setView(view);
+	welcome.setDiagnostic(describe(error));
 }
 
 main();

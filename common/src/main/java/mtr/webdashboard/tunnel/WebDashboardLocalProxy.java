@@ -1,6 +1,8 @@
 package mtr.webdashboard.tunnel;
 
 import mtr.webdashboard.WebDashboardAssets;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -37,8 +39,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class WebDashboardLocalProxy {
 
-	/** The single-player dashboard also uses 8890, so this origin keeps localStorage/theme stable. */
-	private static final int[] PREFERRED_PORTS = {8890, 8891, 8892};
+	/**
+	 * Where the browser connects in multiplayer. This is a local-only port: it has nothing to do
+	 * with the server's configured dashboard port, which is reached through the tunnel. The value
+	 * comes from the client configuration ({@code web_dashboard_local_port}); 8890 keeps the origin
+	 * stable for the browser storage of anyone who never configured it.
+	 */
+	public static final int DEFAULT_PREFERRED_PORT = 8890;
+	private static final int[] FALLBACK_PORTS = {8890, 8891, 8892};
 
 	private static final int MAX_CONNECTIONS = 64;
 	private static final int MAX_HEADER_BYTES = 32 * 1024;
@@ -55,9 +63,33 @@ public final class WebDashboardLocalProxy {
 	private static Semaphore connectionSlots;
 	private static Thread acceptThread;
 	private static volatile boolean running;
-	private static int port = -1;
+	private static volatile int port = -1;
+	private static volatile int preferredPort = DEFAULT_PREFERRED_PORT;
+	private static volatile Binding binding = null;
+	private static volatile StartFailure lastFailure = null;
+
+	/** The port the configuration asked for, the port actually bound, and whether they differ. */
+	public record Binding(int requestedPort, int port, boolean fallback) {
+	}
+
+	/** Why the proxy could not start. {@code code} is one of the numeric dashboard error codes. */
+	public record StartFailure(int code, String detail) {
+	}
 
 	private WebDashboardLocalProxy() {
+	}
+
+	/** Called from client setup with the configured local port; invalid values keep the default. */
+	public static void setPreferredPort(int configuredPort) {
+		preferredPort = configuredPort >= 1025 && configuredPort <= 65535 ? configuredPort : DEFAULT_PREFERRED_PORT;
+	}
+
+	public static Binding getBinding() {
+		return binding;
+	}
+
+	public static StartFailure getLastFailure() {
+		return lastFailure;
 	}
 
 	public static synchronized boolean ensureRunning() {
@@ -70,23 +102,25 @@ public final class WebDashboardLocalProxy {
 		}
 
 		if (!hasStaticIndex()) {
-			System.out.println("[MTR-WebDashboard] The local proxy cannot start: " + WebDashboardAssets.RESOURCE_ROOT
-					+ WebDashboardAssets.INDEX_PAGE + " is not on this client's classpath.");
+			lastFailure = new StartFailure(WebDashboardErrorCode.ASSETS_MISSING,
+					"the dashboard page is missing from this client's jar");
+			WebDashboardLog.error(WebDashboardErrorCode.ASSETS_MISSING, "local proxy cannot start: "
+					+ WebDashboardAssets.RESOURCE_ROOT + WebDashboardAssets.INDEX_PAGE + " is not on the classpath");
 			return false;
 		}
 
+		final int requestedPort = preferredPort;
 		ServerSocket socket = null;
-		for (final int candidate : PREFERRED_PORTS) {
+		for (final int candidate : candidates(requestedPort)) {
 			socket = bind(candidate);
 			if (socket != null) {
 				break;
 			}
 		}
 		if (socket == null) {
-			socket = bind(0);
-		}
-		if (socket == null) {
-			System.out.println("[MTR-WebDashboard] Could not bind the local web dashboard proxy to 127.0.0.1.");
+			lastFailure = new StartFailure(WebDashboardErrorCode.PORT_IN_USE,
+					"could not bind 127.0.0.1:" + requestedPort + " or any fallback port");
+			WebDashboardLog.error(WebDashboardErrorCode.PORT_IN_USE, lastFailure.detail());
 			return false;
 		}
 
@@ -99,13 +133,17 @@ public final class WebDashboardLocalProxy {
 		});
 		connectionSlots = new Semaphore(MAX_CONNECTIONS);
 		running = true;
+		binding = new Binding(requestedPort, port, port != requestedPort);
+		lastFailure = null;
+
+		if (binding.fallback()) {
+			WebDashboardLog.warn(WebDashboardErrorCode.PORT_IN_USE,
+					"local proxy port " + requestedPort + " is unavailable, listening on " + port + " instead");
+		}
 
 		acceptThread = new Thread(WebDashboardLocalProxy::acceptLoop, "mtr-webdashboard-proxy-accept");
 		acceptThread.setDaemon(true);
 		acceptThread.start();
-
-		System.out.println("[MTR-WebDashboard] Local proxy listening on " + getUrl()
-				+ " (static assets served from this jar, API paths are tunnelled)");
 		return true;
 	}
 
@@ -114,7 +152,7 @@ public final class WebDashboardLocalProxy {
 			return;
 		}
 		running = false;
-		System.out.println("[MTR-WebDashboard] Local proxy on port " + port + " stopping.");
+		WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL, "local proxy on port " + port + " stopping");
 
 		final ServerSocket socket = serverSocket;
 		serverSocket = null;
@@ -133,6 +171,7 @@ public final class WebDashboardLocalProxy {
 		acceptThread = null;
 		connectionSlots = null;
 		port = -1;
+		binding = null;
 	}
 
 	public static boolean isRunning() {
@@ -149,6 +188,27 @@ public final class WebDashboardLocalProxy {
 
 	public static String getLoginUrl(String token) {
 		return token == null || token.isEmpty() ? getUrl() : getUrl() + "#token=" + token;
+	}
+
+	/**
+	 * The configured port first, then the historical trio, then an OS-assigned port. The configured
+	 * value is a preference, not a promise: another process may hold it, so the actual port is
+	 * reported instead of being silently substituted.
+	 */
+	private static List<Integer> candidates(int requestedPort) {
+		final List<Integer> candidates = new ArrayList<>(5);
+		addCandidate(candidates, requestedPort);
+		for (final int fallback : FALLBACK_PORTS) {
+			addCandidate(candidates, fallback);
+		}
+		candidates.add(0);
+		return candidates;
+	}
+
+	private static void addCandidate(List<Integer> candidates, int candidate) {
+		if (candidate >= 1025 && candidate <= 65535 && !candidates.contains(candidate)) {
+			candidates.add(candidate);
+		}
 	}
 
 	private static boolean hasStaticIndex() {
@@ -181,7 +241,7 @@ public final class WebDashboardLocalProxy {
 			try {
 				final Socket connection = socket.accept();
 				if (!connection.getInetAddress().isLoopbackAddress()) {
-					System.out.println("[MTR-WebDashboard] Refused a non-loopback connection to the local proxy.");
+					WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL, "refused a non-loopback connection to the local proxy");
 					closeQuietly(connection);
 					continue;
 				}
@@ -206,7 +266,7 @@ public final class WebDashboardLocalProxy {
 							// A browser that closed a tab or aborted a fetch is normal, not an error.
 						} catch (Throwable t) {
 							if (running) {
-								System.out.println("[MTR-WebDashboard] Local proxy request failed: " + t);
+								WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "local proxy request failed", t);
 							}
 						} finally {
 							ACTIVE_SOCKETS.remove(connection);
@@ -225,19 +285,19 @@ public final class WebDashboardLocalProxy {
 				}
 			} catch (SocketException e) {
 				if (running) {
-					System.out.println("[MTR-WebDashboard] Local proxy accept loop stopped: " + e.getMessage());
+					WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+							"local proxy accept loop stopped: " + e.getMessage());
 				}
 				return;
 			} catch (Exception e) {
 				if (running) {
-					System.out.println("[MTR-WebDashboard] Local proxy could not accept a connection: " + e);
+					WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "local proxy could not accept a connection", e);
 				}
 			}
 		}
 	}
 
 	private static void handle(Socket socket) throws IOException {
-		ACTIVE_SOCKETS.add(socket);
 		socket.setTcpNoDelay(true);
 		socket.setSoTimeout(READ_TIMEOUT_MS);
 
@@ -284,7 +344,7 @@ public final class WebDashboardLocalProxy {
 
 	private static void handleApi(HttpRequest request, OutputStream output) throws IOException {
 		if (!WebDashboardTunnelClient.isConnected()) {
-			writeJsonError(output, 503, "tunnel_unavailable");
+			writeJsonError(output, 503, "tunnel_unavailable", "the game connection is not open");
 			return;
 		}
 
@@ -293,11 +353,11 @@ public final class WebDashboardLocalProxy {
 		try {
 			stream = WebDashboardTunnelClient.openApiStream();
 		} catch (WebDashboardTunnelClient.TunnelException e) {
-			writeJsonError(output, 503, e.getCode());
+			writeJsonError(output, 503, e.getCode(), "the tunnel refused to open a stream");
 			return;
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not open a tunnel stream: " + e);
-			writeJsonError(output, 503, "tunnel_error");
+			WebDashboardLog.error(WebDashboardErrorCode.TUNNEL_UNAVAILABLE, "could not open a tunnel stream", e);
+			writeJsonError(output, 503, "tunnel_error", "the tunnel stream could not be opened");
 			return;
 		}
 
@@ -321,15 +381,16 @@ public final class WebDashboardLocalProxy {
 
 			if (!wroteAnything) {
 				if (stream.isTimedOut()) {
-					writeJsonError(output, 503, "tunnel_timeout");
+					writeJsonError(output, 503, "tunnel_timeout",
+							"no bytes arrived through the tunnel within " + API_READ_TIMEOUT_MS + " ms");
 				} else {
-					writeJsonError(output, 503, "tunnel_empty");
+					writeJsonError(output, 503, "tunnel_empty", "the tunnel closed without sending a response");
 				}
 			}
 		} catch (IOException e) {
 			reset = true;
 			if (!wroteAnything) {
-				writeJsonError(output, 503, "tunnel_unavailable");
+				writeJsonError(output, 503, "tunnel_reset", "the tunnel closed before the response was complete");
 			}
 		} finally {
 			final int closeReason = reset
@@ -549,13 +610,15 @@ public final class WebDashboardLocalProxy {
 			while ((read = stream.read(chunk)) >= 0) {
 				buffer.write(chunk, 0, read);
 				if (buffer.size() > MAX_STATIC_BYTES) {
-					System.out.println("[MTR-WebDashboard] Refused an oversized static resource: " + resource);
+					WebDashboardLog.error(WebDashboardErrorCode.ASSETS_MISSING,
+							"refused an oversized static resource: " + resource);
 					return null;
 				}
 			}
 			return buffer.toByteArray();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not read static resource " + resource + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.ASSETS_MISSING,
+					"could not read the static resource " + resource, e);
 			return null;
 		}
 	}
@@ -602,8 +665,8 @@ public final class WebDashboardLocalProxy {
 		};
 	}
 
-	private static void writeJsonError(OutputStream output, int status, String code) throws IOException {
-		final String body = "{\"error\":\"" + code + "\"}";
+	private static void writeJsonError(OutputStream output, int status, String error, String detail) throws IOException {
+		final String body = WebDashboardErrorCode.json(error, detail);
 		writeResponse(output, status, reasonPhrase(status), "application/json; charset=utf-8",
 				body.getBytes(StandardCharsets.UTF_8), false, null);
 	}

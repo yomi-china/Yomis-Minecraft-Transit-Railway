@@ -6,8 +6,8 @@ import {
 	rgbCss,
 	rgbToHsv,
 	wrapHue
-} from './color.js?v=114';
-import { t } from './i18n.js?v=114';
+} from './color.js?v=115';
+import { t } from './i18n.js?v=115';
 
 const CURSOR_SIZE = 12;
 

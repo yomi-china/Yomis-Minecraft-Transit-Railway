@@ -203,8 +203,8 @@ public final class WebDashboardDataService {
 
 				worlds.add(world);
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Could not serialise the railway data of " + level.dimension().location() + ": " + e);
-				e.printStackTrace();
+				WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+						"could not serialise the railway data of " + level.dimension().location(), e);
 			}
 		}
 
@@ -250,7 +250,7 @@ public final class WebDashboardDataService {
 
 				stations.add(object);
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping station " + station.id + ": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping station " + station.id, e);
 			}
 		}
 		return stations;
@@ -262,7 +262,7 @@ public final class WebDashboardDataService {
 			try {
 				platforms.add(platformJson(platform, dataCache, railwayData.getRailsMap()));
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping platform " + platform.id + ": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping platform " + platform.id, e);
 			}
 		}
 		return platforms;
@@ -368,7 +368,7 @@ public final class WebDashboardDataService {
 			try {
 				routes.add(routeJson(route, dataCache));
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping route " + route.id + ": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping route " + route.id, e);
 			}
 		}
 		return routes;
@@ -470,7 +470,7 @@ public final class WebDashboardDataService {
 
 				depots.add(object);
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping depot " + depot.id + ": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping depot " + depot.id, e);
 			}
 		}
 		return depots;
@@ -482,7 +482,7 @@ public final class WebDashboardDataService {
 			try {
 				sidings.add(sidingJson(siding, railwayData.dataCache));
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping siding " + siding.id + ": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping siding " + siding.id, e);
 			}
 		}
 		return sidings;
@@ -549,7 +549,7 @@ public final class WebDashboardDataService {
 				object.addProperty("yaw", round(player.getYRot(), 1));
 				players.add(object);
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping a player entry: " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.INTERNAL, "skipping a player entry", e);
 			}
 		}
 		return players;

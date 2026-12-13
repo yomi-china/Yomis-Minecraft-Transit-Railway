@@ -1,3 +1,5 @@
+import { ErrorCode, codeOfBody, codeForStatus } from './errors.js?v=115';
+
 const DATA_ENDPOINT = '/api/data';
 const META_ENDPOINT = '/api/meta';
 const TRACKS_ENDPOINT = '/api/tracks';
@@ -25,15 +27,56 @@ export const DataErrorKind = {
 };
 
 export class DataFailure extends Error {
-	constructor(kind, detail, body) {
+	/**
+	 * @param {string} kind one of DataErrorKind
+	 * @param {string} detail short technical description
+	 * @param {object|null} [body] the parsed error body
+	 * @param {{code?: number, status?: number, error?: string|null, detail?: string|null, endpoint?: string|null}} [info]
+	 */
+	constructor(kind, detail, body, info = {}) {
 		super(kind + (detail ? ': ' + detail : ''));
 		this.kind = kind;
 		this.body = body || null;
+		this.code = info.code || 0;
+		this.status = info.status || 0;
+		this.error = info.error || null;
+		this.detail = info.detail || null;
+		this.endpoint = info.endpoint || null;
 	}
 
 	/** @returns {string|null} the field the server objected to. */
 	get field() {
 		return this.body && typeof this.body.field === 'string' ? this.body.field : null;
+	}
+}
+
+/** One place that turns an HTTP failure into a DataFailure carrying the server's numeric code. */
+function httpFailure(path, response, body, kind, detail) {
+	return new DataFailure(kind, detail, body, {
+		code: codeOfBody(body, codeForStatus(response.status, ErrorCode.BAD_REQUEST)),
+		status: response.status,
+		error: body && typeof body.error === 'string' ? body.error : null,
+		detail: body && typeof body.detail === 'string' ? body.detail : null,
+		endpoint: path
+	});
+}
+
+function networkFailure(path, error, timedOut) {
+	return new DataFailure(DataErrorKind.UNREACHABLE, error && error.message, null, {
+		code: timedOut ? ErrorCode.NET_TIMEOUT : ErrorCode.NET_UNREACHABLE,
+		endpoint: path
+	});
+}
+
+function parseBody(text) {
+	if (!text) {
+		return null;
+	}
+	try {
+		const parsed = JSON.parse(text);
+		return parsed && typeof parsed === 'object' ? parsed : null;
+	} catch (error) {
+		return null;
 	}
 }
 
@@ -50,61 +93,54 @@ async function fetchJson(path, init) {
 			...(init || {})
 		});
 	} catch (error) {
-		throw new DataFailure(DataErrorKind.UNREACHABLE, error && error.message);
+		throw networkFailure(path, error, error && error.name === 'AbortError');
 	} finally {
 		clearTimeout(timer);
 	}
 
-	let errorBody = null;
 	if (!response.ok) {
-		try {
-			const parsed = await response.json();
-			if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
-				errorBody = parsed;
-			}
-		} catch (error) {
-			// Not JSON, or empty. The status alone still says enough.
+		const errorBody = parseBody(await response.text());
+		if (response.status === 401) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.AUTH, 'HTTP 401');
 		}
-	}
-
-	if (response.status === 401) {
-		throw new DataFailure(DataErrorKind.AUTH, 'HTTP 401', errorBody);
-	}
-	if (response.status === 403) {
-		throw new DataFailure(DataErrorKind.FORBIDDEN, 'HTTP 403', errorBody);
-	}
-	if (response.status === 503 && errorBody && errorBody.error === 'web_editor_offline') {
-		throw new DataFailure(DataErrorKind.EDITOR_OFFLINE, 'HTTP 503', errorBody);
-	}
-	if (response.status === 503) {
-		throw new DataFailure(DataErrorKind.NO_SERVER, 'HTTP 503', errorBody);
-	}
-	if (response.status === 429) {
-		throw new DataFailure(DataErrorKind.RATE_LIMITED, 'HTTP 429', errorBody);
-	}
-	if (response.status === 409) {
-		throw new DataFailure(DataErrorKind.CONFLICT, 'HTTP 409', errorBody);
-	}
-	if (response.status === 504) {
-		throw new DataFailure(DataErrorKind.TIMEOUT, 'HTTP 504', errorBody);
-	}
-	if (response.status === 404 && errorBody && (errorBody.error === 'not_found' || errorBody.error === 'train_not_found' || errorBody.error === 'world_not_found')) {
-		throw new DataFailure(DataErrorKind.NOT_FOUND, 'HTTP 404', errorBody);
-	}
-	if (response.status === 400 && errorBody && (errorBody.error === 'invalid_field' || errorBody.error === 'unsupported_field')) {
-		throw new DataFailure(DataErrorKind.INVALID_FIELD, errorBody.message || 'HTTP 400', errorBody);
-	}
-	if (response.status === 413) {
-		throw new DataFailure(DataErrorKind.PAYLOAD_TOO_LARGE, 'HTTP 413', errorBody);
-	}
-	if (!response.ok) {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status, errorBody);
+		if (response.status === 403) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.FORBIDDEN, 'HTTP 403');
+		}
+		if (response.status === 503 && errorBody && errorBody.error === 'web_editor_offline') {
+			throw httpFailure(path, response, errorBody, DataErrorKind.EDITOR_OFFLINE, 'HTTP 503');
+		}
+		if (response.status === 503) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.NO_SERVER, 'HTTP 503');
+		}
+		if (response.status === 429) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.RATE_LIMITED, 'HTTP 429');
+		}
+		if (response.status === 409) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.CONFLICT, 'HTTP 409');
+		}
+		if (response.status === 504) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.TIMEOUT, 'HTTP 504');
+		}
+		if (response.status === 404 && errorBody && (errorBody.error === 'not_found' || errorBody.error === 'train_not_found' || errorBody.error === 'world_not_found')) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.NOT_FOUND, 'HTTP 404');
+		}
+		if (response.status === 400 && errorBody && (errorBody.error === 'invalid_field' || errorBody.error === 'unsupported_field')) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.INVALID_FIELD, errorBody.message || 'HTTP 400');
+		}
+		if (response.status === 413) {
+			throw httpFailure(path, response, errorBody, DataErrorKind.PAYLOAD_TOO_LARGE, 'HTTP 413');
+		}
+		throw httpFailure(path, response, errorBody, DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status);
 	}
 
 	try {
 		return await response.json();
 	} catch (error) {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed JSON');
+		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed JSON', null, {
+			code: ErrorCode.BAD_REQUEST,
+			status: response.status,
+			endpoint: path
+		});
 	}
 }
 
@@ -221,9 +257,12 @@ export async function fetchTracks(options) {
 			throw new DataFailure(DataErrorKind.ABORTED, 'aborted');
 		}
 		if (timedOut) {
-			throw new DataFailure(DataErrorKind.TIMEOUT, 'the tracks request timed out');
+			throw new DataFailure(DataErrorKind.TIMEOUT, 'the tracks request timed out', null, {
+				code: ErrorCode.NET_TIMEOUT,
+				endpoint: TRACKS_ENDPOINT
+			});
 		}
-		throw new DataFailure(DataErrorKind.UNREACHABLE, error && error.message);
+		throw networkFailure(TRACKS_ENDPOINT, error, false);
 	} finally {
 		clearTimeout(timer);
 		if (externalSignal) {
@@ -231,39 +270,38 @@ export async function fetchTracks(options) {
 		}
 	}
 
-	let body = null;
-	try {
-		body = await response.json();
-	} catch (error) {
-		body = null;
-	}
+	const body = parseBody(await response.text().catch(() => ''));
 
 	if (response.status === 401) {
-		throw new DataFailure(DataErrorKind.AUTH, 'HTTP 401', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.AUTH, 'HTTP 401');
 	}
 	if (response.status === 403) {
-		throw new DataFailure(DataErrorKind.FORBIDDEN, 'HTTP 403', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.FORBIDDEN, 'HTTP 403');
 	}
 	if (response.status === 404 && body && body.error === 'world_not_found') {
-		throw new DataFailure(DataErrorKind.NOT_FOUND, 'world_not_found', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.NOT_FOUND, 'world_not_found');
 	}
 	if (response.status === 404 && !body) {
-		throw new DataFailure(DataErrorKind.NOT_FOUND, 'track endpoint not found', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.NOT_FOUND, 'track endpoint not found');
 	}
 	if (response.status === 429 || (body && body.error === 'tracks_busy')) {
-		throw new DataFailure(DataErrorKind.BUSY, 'tracks_busy', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.BUSY, 'tracks_busy');
 	}
 	if (response.status === 504 || (body && body.error === 'tracks_timeout')) {
-		throw new DataFailure(DataErrorKind.TIMEOUT, 'tracks_timeout', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.TIMEOUT, 'tracks_timeout');
 	}
 	if (response.status === 503) {
-		throw new DataFailure(DataErrorKind.NO_SERVER, 'HTTP 503', body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.NO_SERVER, 'HTTP 503');
 	}
 	if (!response.ok) {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status, body);
+		throw httpFailure(TRACKS_ENDPOINT, response, body, DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status);
 	}
-	if (!body || typeof body !== 'object') {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed tracks JSON', body);
+	if (!body) {
+		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed tracks JSON', null, {
+			code: ErrorCode.BAD_REQUEST,
+			status: response.status,
+			endpoint: TRACKS_ENDPOINT
+		});
 	}
 	return body;
 }
@@ -313,9 +351,12 @@ export async function fetchTrains(options) {
 			throw new DataFailure(DataErrorKind.ABORTED, 'aborted');
 		}
 		if (timedOut) {
-			throw new DataFailure(DataErrorKind.TIMEOUT, 'the trains request timed out');
+			throw new DataFailure(DataErrorKind.TIMEOUT, 'the trains request timed out', null, {
+				code: ErrorCode.NET_TIMEOUT,
+				endpoint: TRAINS_ENDPOINT
+			});
 		}
-		throw new DataFailure(DataErrorKind.UNREACHABLE, error && error.message);
+		throw networkFailure(TRAINS_ENDPOINT, error, false);
 	} finally {
 		clearTimeout(timer);
 		if (externalSignal) {
@@ -323,36 +364,35 @@ export async function fetchTrains(options) {
 		}
 	}
 
-	let body = null;
-	try {
-		body = await response.json();
-	} catch (error) {
-		body = null;
-	}
+	const body = parseBody(await response.text().catch(() => ''));
 
 	if (response.status === 401) {
-		throw new DataFailure(DataErrorKind.AUTH, 'HTTP 401', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.AUTH, 'HTTP 401');
 	}
 	if (response.status === 403) {
-		throw new DataFailure(DataErrorKind.FORBIDDEN, 'HTTP 403', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.FORBIDDEN, 'HTTP 403');
 	}
 	if (response.status === 404 && body && body.error === 'world_not_found') {
-		throw new DataFailure(DataErrorKind.NOT_FOUND, 'world_not_found', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.NOT_FOUND, 'world_not_found');
 	}
 	if (response.status === 429 || (body && body.error === 'trains_busy')) {
-		throw new DataFailure(DataErrorKind.BUSY, 'trains_busy', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.BUSY, 'trains_busy');
 	}
 	if (response.status === 504 || (body && body.error === 'trains_timeout')) {
-		throw new DataFailure(DataErrorKind.TIMEOUT, 'trains_timeout', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.TIMEOUT, 'trains_timeout');
 	}
 	if (response.status === 503) {
-		throw new DataFailure(DataErrorKind.NO_SERVER, 'HTTP 503', body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.NO_SERVER, 'HTTP 503');
 	}
 	if (!response.ok) {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status, body);
+		throw httpFailure(TRAINS_ENDPOINT, response, body, DataErrorKind.BAD_REQUEST, 'HTTP ' + response.status);
 	}
-	if (!body || typeof body !== 'object' || !Array.isArray(body.trains)) {
-		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed trains JSON', body);
+	if (!body || !Array.isArray(body.trains)) {
+		throw new DataFailure(DataErrorKind.BAD_REQUEST, 'malformed trains JSON', null, {
+			code: ErrorCode.BAD_REQUEST,
+			status: response.status,
+			endpoint: TRAINS_ENDPOINT
+		});
 	}
 	return body;
 }

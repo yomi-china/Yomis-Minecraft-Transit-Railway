@@ -65,7 +65,7 @@ public class DashboardScreen extends ScreenMapper implements IGui, IPacket {
 	 * The zoom buttons that used to share this row have moved to the top right, so nothing else
 	 * occupies the strip.
 	 */
-	public static final int BOTTOM_BUTTON_REGION = SQUARE_SIZE * 8;
+	public static final int BOTTOM_BUTTON_REGION = SQUARE_SIZE * 9;
 
 	/**
 	 * Height of the strip reserved at the top right of the map, which holds the coordinate readout
@@ -118,9 +118,9 @@ public class DashboardScreen extends ScreenMapper implements IGui, IPacket {
 			}
 		});
 		// Not gated on ClientData.hasPermission(): the page itself decides what the visitor may do,
-		// and a player without edit rights still benefits from the read-only view.
-		// Asks the server for a one-time sign-in token and opens the browser with it. When the player has
-		// no edit access the reply carries no token and the page opens read-only, which is the intended
+		// and a player without edit rights still benefits from the read-only view. The press asks the
+		// server for a one-time sign-in token and then shows the address dialog; when the player has no
+		// edit access the reply carries no token and the page opens read-only, which is the intended
 		// outcome rather than a refusal.
 		buttonWebDashboard = UtilitiesClient.newButton(Text.translatable("gui.mtr.web_dashboard"), button -> PacketWebDashboardClient.requestLoginToken());
 

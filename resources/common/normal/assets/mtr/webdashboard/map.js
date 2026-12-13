@@ -28,9 +28,9 @@ import {
 	snapAreaCorners,
 	FLY_DURATION_MS,
 	interpolateView
-} from './mapview.js?v=114';
-import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=114';
-import { planFocus, sameView } from './focus.js?v=114';
+} from './mapview.js?v=115';
+import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=115';
+import { planFocus, sameView } from './focus.js?v=115';
 
 const DRAG_THRESHOLD_PX = 4;
 const THEME_EVENT = 'mtr-themechange';

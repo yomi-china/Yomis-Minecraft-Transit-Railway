@@ -1,5 +1,8 @@
 package mtr.webdashboard.servlet;
 
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
+
 import javax.servlet.DispatcherType;
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
@@ -26,7 +29,8 @@ public class RootIndexFilter implements Filter {
 				try {
 					chain.doFilter(new IndexRequestWrapper(httpRequest), response);
 				} catch (Exception e) {
-					System.out.println("[MTR-WebDashboard] Could not rewrite the root request to " + INDEX_PATH + ": " + e);
+					WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+							"could not rewrite the root request to " + INDEX_PATH, e);
 				}
 				return;
 			}
@@ -35,7 +39,7 @@ public class RootIndexFilter implements Filter {
 		try {
 			chain.doFilter(request, response);
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Request failed: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "a dashboard request failed", e);
 		}
 	}
 

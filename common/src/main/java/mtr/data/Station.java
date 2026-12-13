@@ -201,6 +201,10 @@ public final class Station extends AreaBase {
 
 		final Map<String, List<String>> generatedExits = new HashMap<>();
 		exitParents.forEach(parent -> {
+			if (parent == null || parent.isEmpty()) {
+				return;
+			}
+
 			final String exitLetter = parent.substring(0, 1);
 			if (!generatedExits.containsKey(exitLetter)) {
 				generatedExits.put(exitLetter, new ArrayList<>());
@@ -211,6 +215,41 @@ public final class Station extends AreaBase {
 		});
 
 		return generatedExits;
+	}
+
+	public static String getExitLetterPart(String exit) {
+		if (exit == null) {
+			return "";
+		}
+		final int index = getExitLetterEnd(exit);
+		if (index <= 0) {
+			return exit;
+		}
+		final String number = exit.substring(index);
+		return number.isEmpty() || number.chars().allMatch(Character::isDigit) ? exit.substring(0, index) : exit;
+	}
+
+	public static String getExitNumberPart(String exit) {
+		if (exit == null) {
+			return "";
+		}
+		final int index = getExitLetterEnd(exit);
+		if (index <= 0) {
+			return "";
+		}
+		final String number = exit.substring(index);
+		return !number.isEmpty() && number.chars().allMatch(Character::isDigit) ? number : "";
+	}
+
+	private static int getExitLetterEnd(String exit) {
+		if (exit.isEmpty() || !Character.isLetter(exit.charAt(0))) {
+			return -1;
+		}
+		int index = 1;
+		while (index < exit.length() && Character.isLetter(exit.charAt(index))) {
+			index++;
+		}
+		return index;
 	}
 
 	private void setExitParent(String oldParent, String newParent) {

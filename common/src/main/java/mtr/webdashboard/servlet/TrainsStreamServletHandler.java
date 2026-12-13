@@ -1,6 +1,8 @@
 package mtr.webdashboard.servlet;
 
 import mtr.webdashboard.WebDashboardRuntime;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardSession;
 import mtr.webdashboard.WebDashboardSettings;
 import mtr.webdashboard.WebDashboardTrainService;
@@ -68,7 +70,7 @@ public class TrainsStreamServletHandler extends HttpServlet {
 		try {
 			asyncContext = request.startAsync();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not start an async context for " + PATH + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "could not start an async context for " + PATH, e);
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
 			return;
 		}

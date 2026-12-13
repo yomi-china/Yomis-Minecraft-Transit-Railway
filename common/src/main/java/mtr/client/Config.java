@@ -27,9 +27,11 @@ public class Config {
 	private static int trackTextureOffset;
 	private static int dynamicTextureResolution = 2;
 	private static int trainRenderDistance = 7;
+	private static final int DEFAULT_TRAIN_RENDER_DISTANCE = 7;
+	private static final int DEFAULT_WEB_DASHBOARD_LOCAL_PORT = 8890;
+	private static int webDashboardLocalPort = DEFAULT_WEB_DASHBOARD_LOCAL_PORT;
 	private static boolean enableStoppingScoring;
 	private static boolean enableRecommendedSpeed = true;
-	private static final int DEFAULT_TRAIN_RENDER_DISTANCE = 7;
 
 	public static final List<Patreon> PATREON_LIST = new ArrayList<>();
 	public static final int TRACK_OFFSET_COUNT = 32;
@@ -56,6 +58,7 @@ public class Config {
 	private static final String RAIL_RENDER_DISTANCE = "rail_render_distance";
 	private static final String ENABLE_STOPPING_SCORING = "enable_stopping_scoring";
 	private static final String ENABLE_RECOMMENDED_SPEED = "enable_recommended_speed";
+	private static final String WEB_DASHBOARD_LOCAL_PORT = "web_dashboard_local_port";
 
 	public static boolean useMTRFont() {
 		return useMTRFont;
@@ -83,6 +86,10 @@ public class Config {
 
 	public static boolean enableRecommendedSpeed() {
 		return enableRecommendedSpeed;
+	}
+
+	public static int webDashboardLocalPort() {
+		return webDashboardLocalPort;
 	}
 
 	public static int languageOptions() {
@@ -271,6 +278,10 @@ public class Config {
 				cullVehiclesOutsideView = jsonConfig.get(CULL_VEHICLES_OUTSIDE_VIEW).getAsBoolean();
 			} catch (Exception ignored) {
 			}
+			try {
+				webDashboardLocalPort = clampPort(jsonConfig.get(WEB_DASHBOARD_LOCAL_PORT).getAsInt());
+			} catch (Exception ignored) {
+			}
 		} catch (Exception e) {
 			writeToFile();
 			e.printStackTrace();
@@ -294,11 +305,16 @@ public class Config {
 		jsonConfig.addProperty(ENABLE_STOPPING_SCORING, enableStoppingScoring);
 		jsonConfig.addProperty(ENABLE_RECOMMENDED_SPEED, enableRecommendedSpeed);
 		jsonConfig.addProperty(CULL_VEHICLES_OUTSIDE_VIEW, cullVehiclesOutsideView);
+		jsonConfig.addProperty(WEB_DASHBOARD_LOCAL_PORT, webDashboardLocalPort);
 
 		try {
 			Files.write(CONFIG_FILE_PATH, Collections.singleton(RailwayData.prettyPrint(jsonConfig)));
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
+	}
+
+	private static int clampPort(int port) {
+		return port >= 1025 && port <= 65535 ? port : DEFAULT_WEB_DASHBOARD_LOCAL_PORT;
 	}
 }

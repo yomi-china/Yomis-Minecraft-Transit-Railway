@@ -198,6 +198,122 @@ body[data-view="dashboard"] .welcome-sheet {
 	backdrop-filter: blur(12px);
 }
 
+/* The failure code is the only element shown for an offline or expired page. It is a control, so it
+   is shaped and highlighted like one rather than explained with a caption. */
+.welcome-diag-wrap {
+	position: relative;
+	margin-top: 20px;
+	display: flex;
+	align-items: flex-start;
+}
+
+.welcome-diag {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	padding: 7px 12px 7px 14px;
+	border: 1px solid var(--welcome-divider);
+	border-radius: 10px;
+	background-color: rgba(255, 255, 255, 0.03);
+	color: var(--welcome-text-secondary);
+	font-family: var(--welcome-mono);
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		color 160ms var(--welcome-ease),
+		border-color 160ms var(--welcome-ease),
+		background-color 160ms var(--welcome-ease),
+		transform 160ms var(--welcome-ease);
+}
+
+.welcome-diag:hover,
+.welcome-diag[aria-expanded="true"] {
+	border-color: var(--ui-accent-border);
+	background-color: var(--ui-accent-softer);
+	color: var(--welcome-text);
+	transform: translateY(-1px);
+}
+
+.welcome-diag:focus-visible {
+	outline: 2px solid var(--welcome-primary);
+	outline-offset: 3px;
+}
+
+.welcome-diag svg {
+	width: 14px;
+	height: 14px;
+	flex: 0 0 14px;
+	display: block;
+	fill: currentColor;
+	opacity: 0.55;
+	transition: transform 180ms var(--welcome-ease);
+}
+
+.welcome-diag[aria-expanded="true"] svg {
+	transform: rotate(180deg);
+}
+
+body[data-view="offline"] .welcome-diag {
+	border-color: rgba(239, 154, 154, 0.28);
+	color: var(--welcome-error);
+}
+
+body[data-view="expired"] .welcome-diag {
+	border-color: rgba(255, 204, 128, 0.28);
+	color: var(--welcome-warning);
+}
+
+.welcome-diag__panel {
+	position: absolute;
+	left: 0;
+	bottom: calc(100% + 12px);
+	z-index: 5;
+	width: min(560px, calc(100vw - var(--welcome-gutter) - var(--welcome-gutter)));
+	max-height: min(46vh, 320px);
+	overflow-y: auto;
+	margin: 0;
+	padding: 14px 16px;
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 6px 18px;
+	border: 1px solid var(--welcome-divider);
+	border-radius: 16px;
+	background-color: rgba(26, 26, 26, 0.96);
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+	-webkit-backdrop-filter: blur(14px);
+	backdrop-filter: blur(14px);
+	font-family: var(--welcome-mono);
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--welcome-text);
+	transform-origin: 12% 100%;
+}
+
+.welcome-diag__panel dt {
+	margin: 0;
+	color: var(--welcome-text-muted);
+	font-size: 10px;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.welcome-diag__panel dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The sheet's top fade is a mask, and a mask applies to the whole subtree, so the expanded panel
+   would be clipped by it. These two views have no hero image to blend into, so the fade can go. */
+body[data-view="offline"] .welcome-sheet,
+body[data-view="expired"] .welcome-sheet {
+	-webkit-mask-image: none;
+	mask-image: none;
+}
+
 .welcome-sheet {
 	position: fixed;
 	left: 0;
@@ -335,6 +451,10 @@ body[data-view="dashboard"] .welcome-sheet {
 
 .welcome-help[aria-expanded="true"] svg {
 	transform: rotate(180deg);
+}
+
+.welcome-retry {
+	padding: 0 20px;
 }
 
 .welcome-meta {
@@ -610,6 +730,39 @@ body[data-theme="light"] .welcome-state[data-state="expired"] {
 	border-color: rgba(138, 83, 0, 0.28);
 	background-color: rgba(255, 183, 77, 0.16);
 	color: #8a5300;
+}
+
+body[data-theme="light"] .welcome-diag {
+	border-color: rgba(0, 0, 0, 0.16);
+	background-color: rgba(0, 0, 0, 0.03);
+	color: #3c4a57;
+}
+
+body[data-theme="light"] .welcome-diag:hover,
+body[data-theme="light"] .welcome-diag[aria-expanded="true"] {
+	border-color: var(--ui-accent-border);
+	background-color: var(--ui-accent-softer);
+	color: #1c1c1c;
+}
+
+body[data-theme="light"][data-view="offline"] .welcome-diag {
+	border-color: rgba(179, 38, 30, 0.28);
+	color: #b3261e;
+}
+
+body[data-theme="light"][data-view="expired"] .welcome-diag {
+	border-color: rgba(138, 83, 0, 0.28);
+	color: #8a5300;
+}
+
+body[data-theme="light"] .welcome-diag__panel {
+	background-color: rgba(255, 255, 255, 0.97);
+	color: rgba(28, 28, 28, 0.9);
+	box-shadow: 0 20px 50px rgba(31, 45, 61, 0.18);
+}
+
+body[data-theme="light"] .welcome-diag__panel dt {
+	color: #5e6b78;
 }
 
 body[data-theme="light"] .welcome-notice {

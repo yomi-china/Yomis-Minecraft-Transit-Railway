@@ -3,6 +3,8 @@ package mtr.webdashboard.servlet;
 import mtr.webdashboard.WebDashboardRuntime;
 import mtr.webdashboard.WebDashboardSession;
 import mtr.webdashboard.WebDashboardTrainService;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 
@@ -72,7 +74,7 @@ public class TrainsServletHandler extends HttpServlet {
             asyncContext = request.startAsync();
         } catch (Exception e) {
             BUILD_IN_PROGRESS.set(false);
-            System.out.println("[MTR-WebDashboard] Could not start an async context for " + PATH + ": " + e);
+            WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "could not start an async context for " + PATH, e);
             WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
             return;
         }
@@ -116,15 +118,17 @@ public class TrainsServletHandler extends HttpServlet {
                         WebDashboardServletHandler.completeWith(asyncContext, result.status(), result.body());
                     }
                 } catch (Throwable t) {
-                    System.out.println("[MTR-WebDashboard] Failed to build the train response for " + query.dimension() + ": " + t);
-                    WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "build_failed");
+                    WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+                            "failed to build the train response for " + query.dimension(), t);
+                    WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            "build_failed", "the train snapshot could not be built");
                 } finally {
                     BUILD_IN_PROGRESS.set(false);
                 }
             });
         } catch (Exception e) {
             BUILD_IN_PROGRESS.set(false);
-            System.out.println("[MTR-WebDashboard] Could not schedule the train build on the game thread: " + e);
+            WebDashboardLog.error(WebDashboardErrorCode.NO_SERVER, "could not schedule the train build on the game thread", e);
             WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server_stopping");
         }
     }

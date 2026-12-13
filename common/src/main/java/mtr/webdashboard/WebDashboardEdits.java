@@ -55,6 +55,7 @@ public final class WebDashboardEdits {
 		public JsonObject toJson() {
 			final JsonObject json = new JsonObject();
 			json.addProperty("error", error);
+			json.addProperty("code", WebDashboardErrorCode.of(error));
 			json.addProperty("message", getMessage());
 			if (field != null) {
 				json.addProperty("field", field);
@@ -109,7 +110,8 @@ public final class WebDashboardEdits {
 		} catch (FieldException e) {
 			throw new EditFailure(400, "invalid_field", e.getMessage(), e.getField(), WebDashboardFields.acceptedFields(kind));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Failed to apply a " + kind + " edit to " + objectId + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"failed to apply a " + kind + " edit to " + objectId, e);
 			throw new EditFailure(500, "edit_failed", "The server could not apply that change");
 		}
 
@@ -120,7 +122,8 @@ public final class WebDashboardEdits {
 		try {
 			railwayData.railwayDataLoggingModule.addEvent(editor, object.getClass(), object.id, object.name, before, RailwayDataLoggingModule.getData(object));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not write an audit record for a " + kind + " edit: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"could not write the audit record for a " + kind + " edit", e);
 			warnings.add("the change was applied but could not be written to the audit log");
 		}
 

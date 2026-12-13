@@ -47,25 +47,32 @@ public final class WebDashboardTokenStore {
 		return token;
 	}
 
-	public static Session redeemLoginToken(String token) {
+	/**
+	 * Redeems a one-time sign-in token.
+	 * <p>
+	 * The four refusals are distinct on purpose: "expired", "already used" and "access withdrawn"
+	 * used to collapse into one {@code invalid_token}, which made the page say "sign-in expired"
+	 * regardless of what actually happened.
+	 */
+	public static Redemption redeemLoginToken(String token) {
 		if (token == null || token.isEmpty()) {
-			return null;
+			return new Redemption(WebDashboardErrorCode.MISSING_TOKEN, null);
 		}
 
 		final LoginToken loginToken = LOGIN_TOKENS.remove(token);
 		if (loginToken == null) {
-			System.out.println("[MTR-WebDashboard] Rejected an unknown or already used sign-in token");
-			return null;
+			WebDashboardLog.debug(WebDashboardErrorCode.INVALID_TOKEN, "rejected an unknown or already used sign-in token");
+			return new Redemption(WebDashboardErrorCode.INVALID_TOKEN, null);
 		}
 		LOGIN_TOKEN_BY_PLAYER.remove(loginToken.uuid(), token);
 
 		if (System.currentTimeMillis() > loginToken.expiresAtMillis()) {
-			System.out.println("[MTR-WebDashboard] Rejected an expired sign-in token");
-			return null;
+			WebDashboardLog.debug(WebDashboardErrorCode.TOKEN_EXPIRED, "rejected an expired sign-in token");
+			return new Redemption(WebDashboardErrorCode.TOKEN_EXPIRED, null);
 		}
 		if (!WebDashboardPermissions.canEdit(loginToken.uuid())) {
-			System.out.println("[MTR-WebDashboard] Rejected a sign-in token: access was withdrawn first");
-			return null;
+			WebDashboardLog.debug(WebDashboardErrorCode.PERMISSION_REVOKED, "rejected a sign-in token: edit access was withdrawn");
+			return new Redemption(WebDashboardErrorCode.PERMISSION_REVOKED, null);
 		}
 
 		final long ttlHours = WebDashboardSettings.get().getSessionTtlHours();
@@ -78,7 +85,7 @@ public final class WebDashboardTokenStore {
 		if (SESSIONS.size() > SESSION_SWEEP_THRESHOLD) {
 			sweepSessions();
 		}
-		return session;
+		return new Redemption(0, session);
 	}
 
 	public static Session validateSession(String token) {
@@ -198,6 +205,10 @@ public final class WebDashboardTokenStore {
 	}
 
 	private record LoginToken(UUID uuid, String username, long expiresAtMillis) {
+	}
+
+	/** Either a session or the numeric code explaining why there is none. */
+	public record Redemption(int code, Session session) {
 	}
 
 	public static final class Session {

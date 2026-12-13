@@ -106,10 +106,10 @@ public final class WebDashboardTrainTracker {
 		try {
 			server.execute(() -> {
 				try {
-					sample(server);
-				} catch (Throwable t) {
-					System.out.println("[MTR-WebDashboard] Train sampling failed: " + t);
-				} finally {
+				sample(server);
+			} catch (Throwable t) {
+				WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "train sampling failed", t);
+			} finally {
 					SAMPLING.set(false);
 				}
 			});
@@ -210,7 +210,8 @@ public final class WebDashboardTrainTracker {
 			return;
 		}
 		final double averageMillis = totalMicros / 1000.0 / samples;
-		System.out.println("[MTR-WebDashboard] train samples: count=" + samples + " avgMs=" + Math.round(averageMillis * 100) / 100.0
+		WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL, "train samples: count=" + samples
+				+ " avgMs=" + Math.round(averageMillis * 100) / 100.0
 				+ " subscribers=" + WebDashboardTrainStreams.subscriberCount());
 		samples = 0;
 		totalMicros = 0;

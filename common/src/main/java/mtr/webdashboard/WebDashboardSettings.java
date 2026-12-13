@@ -22,6 +22,8 @@ public final class WebDashboardSettings {
 	public static final boolean DEFAULT_ALLOW_LAN_ACCESS = false;
 	public static final int DEFAULT_LOGIN_TOKEN_TTL_SECONDS = 120;
 	public static final int DEFAULT_SESSION_TTL_HOURS = 0;
+	private static final int MIN_PORT = 1025;
+	private static final int MAX_PORT = 65535;
 	/**
 	 * On by default. The stream is the primary transport; if it cannot be established the page falls
 	 * back to polling {@code /api/trains} on its own, so a server owner never has to touch this unless
@@ -52,6 +54,9 @@ public final class WebDashboardSettings {
 	private int sessionTtlHours = DEFAULT_SESSION_TTL_HOURS;
 	private boolean trainsStreamEnabled = DEFAULT_TRAINS_STREAM_ENABLED;
 	private int trainsPushHz = DEFAULT_TRAINS_PUSH_HZ;
+	/** Code of the last coercion applied while reading the file, or 0 when the file was usable. */
+	private int lastConfigWarningCode = 0;
+	private String lastConfigWarningDetail = "";
 
 	private final Map<UUID, PermissionEntry> permissions = new LinkedHashMap<>();
 
@@ -62,10 +67,9 @@ public final class WebDashboardSettings {
 		if (directory == null) {
 			return instance;
 		}
-		if (directory.equals(configDirectory)) {
-			return instance;
-		}
 
+		// Always re-read: the file is meant to be edited between worlds, and a directory-based cache
+		// made an edited port look ignored until the game was restarted.
 		configDirectory = directory;
 		final WebDashboardSettings loaded = new WebDashboardSettings();
 		final Path path = directory.resolve(FILE_NAME);
@@ -83,7 +87,7 @@ public final class WebDashboardSettings {
 				rewrite = true;
 			}
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not read " + path + ", falling back to defaults: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.PORT_INVALID, "could not read " + path + ", using defaults", e);
 			rewrite = true;
 		}
 
@@ -92,10 +96,6 @@ public final class WebDashboardSettings {
 		}
 
 		instance = loaded;
-		System.out.println("[MTR-WebDashboard] Settings loaded: port=" + loaded.port + ", allowLanAccess=" + loaded.allowLanAccess
-				+ ", loginTokenTtlSeconds=" + loaded.loginTokenTtlSeconds + ", sessionTtlHours=" + loaded.sessionTtlHours
-				+ ", trainsStreamEnabled=" + loaded.trainsStreamEnabled + ", trainsPushHz=" + loaded.trainsPushHz
-				+ ", permissionEntries=" + loaded.permissions.size());
 		return loaded;
 	}
 
@@ -105,16 +105,16 @@ public final class WebDashboardSettings {
 
 	public synchronized boolean save() {
 		if (configDirectory == null) {
-			System.out.println("[MTR-WebDashboard] Cannot save settings: no config directory is known yet.");
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "cannot save web dashboard settings: no config directory is known yet");
 			return false;
 		}
 		return saveNow(configDirectory.resolve(FILE_NAME));
 	}
 
 	public synchronized void setPort(int rawPort) {
-		if (rawPort < 1025 || rawPort > 65535) {
-			System.out.println("[MTR-WebDashboard] Port " + rawPort + " is out of range, using " + DEFAULT_PORT);
+		if (rawPort < MIN_PORT || rawPort > MAX_PORT) {
 			port = DEFAULT_PORT;
+			warnConfig(WebDashboardErrorCode.PORT_INVALID, "port " + rawPort + " is out of range, using " + DEFAULT_PORT);
 		} else {
 			port = rawPort;
 		}
@@ -142,8 +142,8 @@ public final class WebDashboardSettings {
 
 	public synchronized void setLoginTokenTtlSeconds(int seconds) {
 		if (seconds < 10 || seconds > 3600) {
-			System.out.println("[MTR-WebDashboard] loginTokenTtlSeconds " + seconds + " is out of range, using " + DEFAULT_LOGIN_TOKEN_TTL_SECONDS);
 			loginTokenTtlSeconds = DEFAULT_LOGIN_TOKEN_TTL_SECONDS;
+			warnConfig(WebDashboardErrorCode.PORT_INVALID, "loginTokenTtlSeconds " + seconds + " is out of range, using " + DEFAULT_LOGIN_TOKEN_TTL_SECONDS);
 		} else {
 			loginTokenTtlSeconds = seconds;
 		}
@@ -171,8 +171,8 @@ public final class WebDashboardSettings {
 
 	public synchronized void setTrainsPushHz(int hz) {
 		if (hz < 1 || hz > 10) {
-			System.out.println("[MTR-WebDashboard] trainsPushHz " + hz + " is out of range, using " + DEFAULT_TRAINS_PUSH_HZ);
 			trainsPushHz = DEFAULT_TRAINS_PUSH_HZ;
+			warnConfig(WebDashboardErrorCode.PORT_INVALID, "trainsPushHz " + hz + " is out of range, using " + DEFAULT_TRAINS_PUSH_HZ);
 		} else {
 			trainsPushHz = hz;
 		}
@@ -233,9 +233,32 @@ public final class WebDashboardSettings {
 		return Collections.unmodifiableList(views);
 	}
 
+	/** The code of the last coercion applied while reading the configuration, or 0 when it was usable. */
+	public synchronized int getLastConfigWarningCode() {
+		return lastConfigWarningCode;
+	}
+
+	public synchronized String getLastConfigWarningDetail() {
+		return lastConfigWarningDetail;
+	}
+
 	private void readFrom(JsonObject object) {
-		if (isNumber(object, KEY_PORT)) {
-			setPort(object.get(KEY_PORT).getAsInt());
+		final JsonElement rawPort = object.get(KEY_PORT);
+		if (rawPort != null && rawPort.isJsonPrimitive()) {
+			if (rawPort.getAsJsonPrimitive().isNumber()) {
+				setPort(rawPort.getAsInt());
+			} else if (rawPort.getAsJsonPrimitive().isString()) {
+				final String text = rawPort.getAsString().trim();
+				try {
+					setPort(Integer.parseInt(text));
+				} catch (NumberFormatException e) {
+					port = DEFAULT_PORT;
+					warnConfig(WebDashboardErrorCode.PORT_INVALID, "port \"" + text + "\" is not a number, using " + DEFAULT_PORT);
+				}
+			} else {
+				port = DEFAULT_PORT;
+				warnConfig(WebDashboardErrorCode.PORT_INVALID, "port is not a number, using " + DEFAULT_PORT);
+			}
 		}
 		if (isBoolean(object, KEY_ALLOW_LAN_ACCESS)) {
 			allowLanAccess = object.get(KEY_ALLOW_LAN_ACCESS).getAsBoolean();
@@ -264,18 +287,18 @@ public final class WebDashboardSettings {
 			try {
 				final UUID uuid = UUID.fromString(entry.getKey());
 				if (!entry.getValue().isJsonObject()) {
-					System.out.println("[MTR-WebDashboard] Skipping permission entry " + entry.getKey() + ": not a JSON object");
+					WebDashboardLog.warn(WebDashboardErrorCode.PORT_INVALID, "skipping permission entry " + entry.getKey() + ": not a JSON object");
 					continue;
 				}
 				final JsonObject value = entry.getValue().getAsJsonObject();
 				if (!isBoolean(value, KEY_GRANTED)) {
-					System.out.println("[MTR-WebDashboard] Skipping permission entry " + entry.getKey() + ": no boolean \"" + KEY_GRANTED + "\"");
+					WebDashboardLog.warn(WebDashboardErrorCode.PORT_INVALID, "skipping permission entry " + entry.getKey() + ": no boolean \"" + KEY_GRANTED + "\"");
 					continue;
 				}
 				final String name = value.has(KEY_NAME) && value.get(KEY_NAME).isJsonPrimitive() ? value.get(KEY_NAME).getAsString() : "";
 				permissions.put(uuid, new PermissionEntry(value.get(KEY_GRANTED).getAsBoolean(), name));
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Skipping malformed permission entry \"" + entry.getKey() + "\": " + e);
+				WebDashboardLog.warn(WebDashboardErrorCode.PORT_INVALID, "skipping malformed permission entry \"" + entry.getKey() + "\": " + e);
 			}
 		}
 	}
@@ -307,9 +330,15 @@ public final class WebDashboardSettings {
 			Files.write(path, RailwayData.prettyPrint(object).getBytes(StandardCharsets.UTF_8));
 			return true;
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not write " + path + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "could not write " + path, e);
 			return false;
 		}
+	}
+
+	private void warnConfig(int code, String detail) {
+		lastConfigWarningCode = code;
+		lastConfigWarningDetail = detail;
+		WebDashboardLog.warn(code, detail);
 	}
 
 	private static boolean isNumber(JsonObject object, String key) {

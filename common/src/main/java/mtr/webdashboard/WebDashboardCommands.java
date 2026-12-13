@@ -104,18 +104,26 @@ public final class WebDashboardCommands {
 		final CommandSourceStack source = context.getSource();
 		final MinecraftServer server = source.getServer();
 		final boolean running = WebDashboardRuntime.isRunning();
-		final int port = WebDashboardServer.getPort();
+		final int configuredPort = WebDashboardRuntime.getRequestedPort() > 0
+				? WebDashboardRuntime.getRequestedPort() : WebDashboardSettings.get().getPort();
+		final int listeningPort = running ? WebDashboardRuntime.getPort() : -1;
 		final boolean lanAccess = WebDashboardSettings.get().isAllowLanAccess();
 
 		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_header"), false);
-		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_service", port)
+		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_ports", configuredPort, listeningPort)
 				.append(Text.translatable(running ? "gui.mtr.web_dashboard_state_listening" : "gui.mtr.web_dashboard_state_not_listening")), false);
+		final WebDashboardRuntime.Failure failure = WebDashboardRuntime.getFailure();
+		if (failure != null) {
+			source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_failure", failure.code(), failure.detail()), false);
+		}
 		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_bind", WebDashboardSettings.get().getBindHost())
 				.append(Text.translatable(lanAccess ? "gui.mtr.web_dashboard_state_on" : "gui.mtr.web_dashboard_state_off")), false);
 		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_access", WebDashboardPermissions.describeTable(), WebDashboardPermissions.REQUIRED_OP_LEVEL), false);
 		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_signins", WebDashboardTokenStore.getSessionCount(), WebDashboardTokenStore.getPendingLoginTokenCount()), false);
 		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_tokens", WebDashboardSettings.get().getLoginTokenTtlSeconds(), WebDashboardSettings.get().getSessionTtlHours()), false);
-		source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_target", WebDashboardServer.getUrl()), false);
+		if (running) {
+			source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_target", WebDashboardServer.getUrl()), false);
+		}
 		if (server != null) {
 			source.sendSuccess(() -> Text.translatable("gui.mtr.web_dashboard_status_players", server.getPlayerList().getPlayerCount()), false);
 		}

@@ -1,4 +1,4 @@
-import { f, t } from './i18n.js?v=114';
+import { f, t } from './i18n.js?v=115';
 
 const HOLD_MS = 1200;
 const HOLD_DONE_MS = 1100;

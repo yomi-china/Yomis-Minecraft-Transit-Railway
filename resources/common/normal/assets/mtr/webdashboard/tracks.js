@@ -1,6 +1,6 @@
-import { DataErrorKind, DataFailure, fetchTracks } from './api.js?v=114';
-import { argbToRgba, visibleWorldBounds } from './mapview.js?v=114';
-import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT, OVERLAY_DEFAULTS } from './overlay-settings.js?v=114';
+import { DataErrorKind, DataFailure, fetchTracks } from './api.js?v=115';
+import { argbToRgba, visibleWorldBounds } from './mapview.js?v=115';
+import { getOverlaySettings, setOverlaySetting, OVERLAY_EVENT, OVERLAY_DEFAULTS } from './overlay-settings.js?v=115';
 
 /**
  * Track overlay: viewport-scoped rail geometry.

@@ -5,8 +5,8 @@
 // coordinates and every route is drawn in stop order, so the map is the player's own layout drawn as a
 // signal diagram. The figures sit beside it as a departure board and a per-mode table.
 
-import { f, t } from './i18n.js?v=114';
-import { MODES, formatName } from './lists.js?v=114';
+import { f, t } from './i18n.js?v=115';
+import { MODES, formatName } from './lists.js?v=115';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const countFormatter = new Intl.NumberFormat();

@@ -86,14 +86,6 @@ public class WidgetBetterTextField extends EditBox implements IGui {
 		super.setMaxLength(Integer.MAX_VALUE);
 	}
 
-	/**
-	 * Gives the field a height shorter than the widget default.
-	 * <p>
-	 * {@code AbstractWidget} offers no {@code setHeight} in this version, so the protected field is assigned
-	 * directly. {@code EditBox} reads exactly this field for its frame, its text baseline and its hit test, so
-	 * the field keeps behaving normally, it is just shorter - which is what lets two of them share one row
-	 * while keeping a label line above each.
-	 */
 	public void setFieldHeight(int height) {
 		this.height = height;
 	}
@@ -103,7 +95,7 @@ public class WidgetBetterTextField extends EditBox implements IGui {
 	}
 
 	public enum TextFieldFilter {
-		POSITIVE_INTEGER("\\D"), INTEGER("[^-\\d]"), HEX("[^\\dA-F]"), LETTER("[^A-Z]"), POSITIVE_FLOAT("[^\\d.]");
+		POSITIVE_INTEGER("\\D"), INTEGER("[^-\\d]"), HEX("[^\\dA-F]"), LETTER("[^A-Z]"), EXIT_CODE("[^A-Z0-9]"), POSITIVE_FLOAT("[^\\d.]");
 
 		private final String filter;
 

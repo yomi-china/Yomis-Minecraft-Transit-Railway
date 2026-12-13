@@ -6,6 +6,8 @@ import mtr.dispatch.TrainDispatchAction;
 import mtr.dispatch.TrainDispatchResult;
 import mtr.dispatch.TrainDispatchService;
 import mtr.dispatch.TrainDispatchStatus;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardPermissions;
 import mtr.webdashboard.WebDashboardRuntime;
 import mtr.webdashboard.WebDashboardSession;
@@ -109,7 +111,8 @@ public class TrainDispatchServletHandler extends HttpServlet {
 		try {
 			asyncContext = request.startAsync();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not start an async context for " + request.getRequestURI() + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"could not start an async context for " + request.getRequestURI(), e);
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
 			return;
 		}
@@ -119,7 +122,8 @@ public class TrainDispatchServletHandler extends HttpServlet {
 		try {
 			server.execute(() -> apply(asyncContext, session, level, trainId, action, expectedRevision, requestId));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not schedule a dispatch command on the game thread: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.NO_SERVER,
+					"could not schedule a dispatch command on the game thread", e);
 			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server_stopping");
 		}
 	}
@@ -151,8 +155,10 @@ public class TrainDispatchServletHandler extends HttpServlet {
 			}
 			WebDashboardServletHandler.completeWith(asyncContext, status, toJson(result, requestId).toString());
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Failed to apply a dispatch command to train " + trainId + ": " + e);
-			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "dispatch_failed");
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"failed to apply a dispatch command to train " + trainId, e);
+			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+					"dispatch_failed", "the dispatch command could not be applied");
 		}
 	}
 

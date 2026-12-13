@@ -1,5 +1,6 @@
 package mtr.webdashboard;
 
+import java.net.BindException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -29,6 +30,14 @@ import org.eclipse.jetty.servlet.ServletHolder;
 import org.eclipse.jetty.util.resource.Resource;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
 
+/**
+ * The server-side HTTP service: one Jetty on exactly the configured port.
+ * <p>
+ * There is deliberately no port fallback here. The port in the configuration is what the owner
+ * asked for, and silently listening somewhere else is what made the old behaviour impossible to
+ * explain. A failed bind is recorded in {@link WebDashboardRuntime} and logged once with its code;
+ * the in-game button and {@code status} command then report the same reason.
+ */
 public final class WebDashboardServer {
 
 	private static final int THREAD_POOL_MAX = 40;
@@ -36,11 +45,10 @@ public final class WebDashboardServer {
 	private static final int THREAD_POOL_IDLE_TIMEOUT_MS = 120;
 
 	private static Server server = null;
-	private static ServerConnector serverConnector = null;
-	private static String resourceDiagnostic = "not initialised";
+	private static boolean assetsAvailable = false;
 
-	public static synchronized String getResourceDiagnostic() {
-		return resourceDiagnostic;
+	public static synchronized boolean hasAssets() {
+		return assetsAvailable;
 	}
 
 	private WebDashboardServer() {
@@ -54,30 +62,17 @@ public final class WebDashboardServer {
 		TrainsServletHandler.reset();
 
 		final WebDashboardSettings settings = WebDashboardSettings.get();
+		final int requestedPort = settings.getPort();
+		final String bindHost = settings.getBindHost();
+
 		final Server newServer = new Server(new QueuedThreadPool(THREAD_POOL_MAX, THREAD_POOL_MIN, THREAD_POOL_IDLE_TIMEOUT_MS));
 		final ServerConnector newConnector = new ServerConnector(newServer);
-		newConnector.setHost(settings.getBindHost());
-		newConnector.setPort(settings.getPort());
+		newConnector.setHost(bindHost);
+		newConnector.setPort(requestedPort);
 		newServer.setConnectors(new Connector[]{newConnector});
 
 		final ServletContextHandler context = new ServletContextHandler();
-
-		final URL resourceRoot = MTR.class.getResource(WebDashboardAssets.RESOURCE_ROOT);
-		if (resourceRoot == null) {
-			resourceDiagnostic = WebDashboardAssets.RESOURCE_ROOT + " is NOT on the classpath - the web assets did not reach the jar";
-			System.out.println("[MTR-WebDashboard] WARNING: " + resourceDiagnostic + ". Only the API endpoints will respond.");
-		} else {
-			try {
-				final Resource baseResource = Resource.newResource(resourceRoot.toURI());
-				context.setBaseResource(baseResource);
-				final Resource indexResource = baseResource.addPath(WebDashboardAssets.INDEX_PAGE);
-				resourceDiagnostic = baseResource + " (exists=" + baseResource.exists() + ", directory=" + baseResource.isDirectory() + ", " + WebDashboardAssets.INDEX_PAGE + "=" + indexResource.exists() + ")";
-				System.out.println("[MTR-WebDashboard] Resource root " + resourceDiagnostic);
-			} catch (Exception e) {
-				resourceDiagnostic = "could not resolve " + resourceRoot + ": " + e;
-				System.out.println("[MTR-WebDashboard] WARNING: " + resourceDiagnostic);
-			}
-		}
+		assetsAvailable = resolveAssets(context);
 
 		context.setWelcomeFiles(new String[]{WebDashboardAssets.INDEX_PAGE});
 
@@ -107,48 +102,39 @@ public final class WebDashboardServer {
 		context.addServlet(staticHolder, "/");
 		context.addFilter(new FilterHolder(new RootIndexFilter()), "/*", EnumSet.of(DispatcherType.REQUEST));
 
-		// Track responses are large JSON documents. Compress only JSON so static resources and the
-		// existing no-store behaviour are untouched; the response itself is written off the game
-		// thread by the async servlets.
+		// Track and data responses are large JSON documents; compress only those. Static assets keep
+		// their no-store behaviour, and the event stream is explicitly excluded so it is never
+		// buffered by a compressor.
 		final GzipHandler gzipHandler = new GzipHandler();
 		gzipHandler.setMinGzipSize(1024);
 		gzipHandler.setIncludedMimeTypes("application/json");
-		// text/event-stream is not in the included types, so it is not compressed today; excluding it
-		// explicitly keeps a future change to that list from buffering the stream.
 		gzipHandler.addExcludedPaths(TrainsStreamServletHandler.PATH);
 		gzipHandler.setHandler(context);
 		newServer.setHandler(gzipHandler);
 
-		System.out.println("[MTR-WebDashboard] Registered API paths: "
-				+ StatusServletHandler.PATH + ", " + HealthServletHandler.PATH + ", " + SessionServletHandler.PATH
-				+ ", " + LoginServletHandler.PATH + ", " + LogoutServletHandler.PATH
-				+ ", /api/meta, /api/data, " + TracksServletHandler.PATH + ", " + TrainsServletHandler.PATH
-				+ ", " + TrainsStreamServletHandler.PATH
-				+ "; writing: PATCH /api/station/<id>, /api/route/<id>, /api/depot/<id>, /api/platform/<id>, /api/siding/<id>"
-				+ "; dispatch: POST /api/train/<id>"
-				+ "; everything else is served as a static file.");
-
 		try {
 			newServer.start();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not start on " + settings.getBindHost() + ":" + settings.getPort() + " (is the port already in use?): " + e);
+			final int code = classifyStartFailure(e);
+			final String detail = describeStartFailure(e, bindHost, requestedPort);
+			WebDashboardLog.error(code, detail, e);
 			try {
 				newServer.stop();
 			} catch (Exception ignored) {
+				// Nothing was listening, so there is nothing to release.
 			}
-			WebDashboardRuntime.clear();
+			WebDashboardRuntime.setFailed(code, detail, requestedPort);
+			server = null;
 			return;
 		}
 
 		server = newServer;
-		serverConnector = newConnector;
-		WebDashboardRuntime.set(settings.getPort());
+		final int activePort = newConnector.getLocalPort() > 0 ? newConnector.getLocalPort() : requestedPort;
+		WebDashboardRuntime.set(activePort, requestedPort);
 		if (settings.isTrainsStreamEnabled()) {
 			WebDashboardTrainStreams.start();
 			WebDashboardTrainTracker.start();
 		}
-		System.out.println("[MTR-WebDashboard] Listening on " + getUrl()
-				+ (settings.isTrainsStreamEnabled() ? " (train stream enabled at " + settings.getTrainsPushHz() + " Hz)" : " (train stream disabled)"));
 	}
 
 	public static synchronized void stop() {
@@ -160,11 +146,10 @@ public final class WebDashboardServer {
 			try {
 				server.stop();
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Error while stopping: " + e);
+				WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "web dashboard did not stop cleanly", e);
 			}
 		}
 		server = null;
-		serverConnector = null;
 		WebDashboardRuntime.clear();
 	}
 
@@ -188,5 +173,49 @@ public final class WebDashboardServer {
 	public static void loadSettingsAndStart(Path configDirectory) {
 		WebDashboardSettings.load(configDirectory);
 		start();
+	}
+
+	/**
+	 * Resolves the bundled page and returns whether the jar actually contains it. A missing resource
+	 * root is a packaging problem, not a user problem, but it still has to be reported with a code
+	 * because the browser will otherwise show nothing at all.
+	 */
+	private static boolean resolveAssets(ServletContextHandler context) {
+		final URL resourceRoot = MTR.class.getResource(WebDashboardAssets.RESOURCE_ROOT);
+		if (resourceRoot == null) {
+			WebDashboardLog.error(WebDashboardErrorCode.ASSETS_MISSING,
+					"web dashboard assets are not on the classpath; only the API endpoints will answer");
+			return false;
+		}
+		try {
+			context.setBaseResource(Resource.newResource(resourceRoot.toURI()));
+			return true;
+		} catch (Exception e) {
+			WebDashboardLog.error(WebDashboardErrorCode.ASSETS_MISSING,
+					"could not resolve the web dashboard resource root " + resourceRoot, e);
+			return false;
+		}
+	}
+
+	private static int classifyStartFailure(Throwable throwable) {
+		for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
+			if (cause instanceof BindException) {
+				return WebDashboardErrorCode.PORT_IN_USE;
+			}
+			if (cause instanceof SecurityException || cause instanceof java.net.UnknownHostException) {
+				return WebDashboardErrorCode.BIND_FAILED;
+			}
+		}
+		return WebDashboardErrorCode.BIND_FAILED;
+	}
+
+	private static String describeStartFailure(Throwable throwable, String host, int port) {
+		Throwable root = throwable;
+		while (root.getCause() != null && root.getCause() != root) {
+			root = root.getCause();
+		}
+		final String reason = root.getMessage() == null || root.getMessage().isEmpty()
+				? root.getClass().getSimpleName() : root.getMessage();
+		return "failed to bind " + host + ":" + port + ": " + reason;
 	}
 }

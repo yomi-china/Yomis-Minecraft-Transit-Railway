@@ -2,8 +2,8 @@
 // for the four non-dashboard views, and owns the small help bubble. The Canvas renderer lives in
 // welcome-bg.js so this file stays about text and interaction.
 
-import { t } from './i18n.js?v=114';
-import { mount } from './welcome-bg.js?v=114';
+import { t } from './i18n.js?v=115';
+import { mount } from './welcome-bg.js?v=115';
 
 export const SLOGAN_KEYS = [
 	'welcomeSlogan1',
@@ -34,13 +34,20 @@ const el = {
 	bubble: null,
 	bubbleClose: null,
 	state: null,
-	stateLabel: null
+	stateLabel: null,
+	diagWrap: null,
+	diag: null,
+	diagCode: null,
+	diagPanel: null,
+	retry: null
 };
 
 let background = null;
 let initialized = false;
 let bubbleOpen = false;
 let sloganKey = null;
+let currentDiagnostic = null;
+let diagOpen = false;
 
 /**
  * @param {() => number} [random]
@@ -126,10 +133,17 @@ export function init() {
 	el.bubbleClose = document.getElementById('welcome-help-close');
 	el.state = document.getElementById('welcome-state');
 	el.stateLabel = document.getElementById('welcome-state-label');
+	el.diagWrap = document.getElementById('welcome-diag-wrap');
+	el.diag = document.getElementById('welcome-diag');
+	el.diagCode = document.getElementById('welcome-diag-code');
+	el.diagPanel = document.getElementById('welcome-diag-panel');
+	el.retry = document.getElementById('welcome-retry');
 
 	sloganKey = pickSlogan();
 	background = mount(el.canvas);
 	bindHelp();
+	bindDiagnostics();
+	bindRetry();
 	setView('checking');
 }
 
@@ -195,7 +209,98 @@ export function setView(view) {
 		el.enterButton.hidden = view !== 'home';
 	}
 
+	if (el.retry) {
+		el.retry.hidden = view !== 'offline' && view !== 'expired';
+	}
+
+	// The code belongs to the two failure views only; coming back to a normal view drops it.
+	if (view !== 'offline' && view !== 'expired') {
+		currentDiagnostic = null;
+	}
+	renderDiagnostic();
+
 	if (background) {
 		background.setActive(view !== 'dashboard');
 	}
+}
+
+function setDiagOpen(open) {
+	diagOpen = Boolean(open) && currentDiagnostic != null;
+	if (!el.diag || !el.diagPanel) {
+		return;
+	}
+	el.diag.setAttribute('aria-expanded', diagOpen ? 'true' : 'false');
+	el.diagPanel.hidden = !diagOpen;
+}
+
+function diagLabelKey(name) {
+	return 'diag' + name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+function renderDiagnostic() {
+	const visible = currentDiagnostic != null;
+	if (el.diagWrap) {
+		el.diagWrap.hidden = !visible;
+	}
+	if (!visible || !el.diag) {
+		setDiagOpen(false);
+		return;
+	}
+	if (el.diagCode) {
+		el.diagCode.textContent = String(currentDiagnostic.code);
+	}
+	if (el.diagPanel) {
+		const nodes = [];
+		for (const [label, value] of currentDiagnostic.facts) {
+			const dt = document.createElement('dt');
+			dt.textContent = t(diagLabelKey(label));
+			const dd = document.createElement('dd');
+			dd.textContent = value;
+			nodes.push(dt, dd);
+		}
+		el.diagPanel.replaceChildren(...nodes);
+	}
+}
+
+/**
+ * Shows one numeric code under the headline and keeps the technical rows for the expanded panel.
+ * Nothing else is rendered: no caption, no "click for details" hint.
+ *
+ * @param {{code: number, stage: string, facts: Array<[string, string]>}|null} diagnostic
+ */
+export function setDiagnostic(diagnostic) {
+	currentDiagnostic = diagnostic || null;
+	window.mtrDashboardLastError = currentDiagnostic;
+	renderDiagnostic();
+	setDiagOpen(false);
+}
+
+function bindDiagnostics() {
+	if (!el.diag || !el.diagPanel) {
+		return;
+	}
+	el.diag.addEventListener('click', () => setDiagOpen(!diagOpen));
+	document.addEventListener('pointerdown', event => {
+		if (!diagOpen) {
+			return;
+		}
+		const target = event.target;
+		if (el.diagWrap && target && typeof el.diagWrap.contains === 'function' && el.diagWrap.contains(target)) {
+			return;
+		}
+		setDiagOpen(false);
+	}, true);
+	document.addEventListener('keydown', event => {
+		if (event.key === 'Escape' && diagOpen) {
+			setDiagOpen(false);
+			el.diag.focus();
+		}
+	});
+}
+
+function bindRetry() {
+	if (!el.retry) {
+		return;
+	}
+	el.retry.addEventListener('click', () => window.location.reload());
 }

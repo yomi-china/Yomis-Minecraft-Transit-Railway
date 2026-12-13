@@ -531,8 +531,8 @@ public class MTR implements IPacket {
 				Webserver.start(minecraftServer.getServerDirectory().toPath().resolve("config").resolve("mtr_webserver_port.txt"));
 				// A separate service on its own port; see WebDashboardServer for why it does not reuse
 				// Webserver. Starting it here covers dedicated servers and single player alike, since
-				// the integrated server fires the same event. The client also tries, so that a world
-				// loaded in a way this event does not cover still gets a dashboard.
+				// the integrated server fires the same event. The settings file is re-read on every
+				// start, so a port change takes effect after leaving and re-entering the world.
 				WebDashboardServer.loadSettingsAndStart(minecraftServer.getServerDirectory().toPath().resolve("config"));
 				// Everything that reads RailwayData has to run on the game thread, and the HTTP layer only
 				// holds a session, so it needs the server to reach the tick loop. This also backs the

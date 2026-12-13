@@ -368,9 +368,11 @@ public class MTRClient implements IPacket {
 
 		Patreon.getPatreonList(Config.PATREON_LIST);
 		Config.refreshProperties();
+		WebDashboardLocalProxy.setPreferredPort(Config.webDashboardLocalPort());
 
 		RegistryClient.registerPlayerJoinEvent(player -> {
 			Config.refreshProperties();
+			WebDashboardLocalProxy.setPreferredPort(Config.webDashboardLocalPort());
 
 			isReplayMod = player.getClass().toGenericString().toLowerCase(Locale.ENGLISH).contains("replaymod");
 			try {

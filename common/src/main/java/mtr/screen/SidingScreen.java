@@ -439,30 +439,25 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		setIsSelectingTrain(true);
 	}
 
-	/** Top of the manual-driving / shunting row, which swaps its contents when shunting is enabled. */
 	private static int shuntRowY() {
 		return SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT;
 	}
 
-	/**
-	 * Positions the two shunting checkboxes. They share the row the manual speed slider occupies, because
-	 * that slider and its label are hidden exactly when shunting is enabled; splitting the row keeps both
-	 * labels readable whatever length a translation gives them.
-	 */
 	private void layoutShuntRow() {
 		final int y = shuntRowY();
+		final int rightShift = SQUARE_SIZE;
 
 		if (buttonShuntMode.selected()) {
-			// Nothing else is on this row while shunting, so both options may use all of it.
-			final int fullWidth = Math.max(160, width - SQUARE_SIZE * 2);
+			final int fullWidth = Math.max(160, width - SQUARE_SIZE * 2 - rightShift);
 			final int half = (fullWidth - TEXT_FIELD_PADDING) / 2;
-			IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE, y, half);
-			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, SQUARE_SIZE + half + TEXT_FIELD_PADDING, y, fullWidth - half - TEXT_FIELD_PADDING);
+			IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE + rightShift, y, half);
+			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, SQUARE_SIZE + rightShift + half + TEXT_FIELD_PADDING, y, fullWidth - half - TEXT_FIELD_PADDING);
 		} else {
-			final int start = SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING;
-			final int fullWidth = Math.max(80, width - textWidth - MAX_TRAINS_WIDTH - SQUARE_SIZE * 2 - TEXT_FIELD_PADDING);
+			final int sliderTextExtraWidth = 60;
+			final int start = SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING + sliderTextExtraWidth;
+			final int fullWidth = Math.max(60, width - SQUARE_SIZE - start);
+
 			IDrawing.setPositionAndWidth(buttonShuntMode, start, y, fullWidth);
-			// Hidden in this state, but kept inside the panel so it never reports a hit box off-screen.
 			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, start, y, fullWidth);
 		}
 	}

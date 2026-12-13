@@ -62,13 +62,14 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
     private static final int HEADER_H = 40;
     private static final int PAD = 14;
     private static final int EXIT_PANELS_START = 96;
-    private static final int RIGHT_PADDING = 10; // 右侧滚动留白
+    private static final int RIGHT_PADDING = 10;
+    private static final int MAX_EXIT_CODE_LENGTH = 8;
 
     public EditStationScreen(Station station, DashboardScreen dashboardScreen) {
         super(station, dashboardScreen, "gui.mtr.station_name", "gui.mtr.station_color");
         textFieldZone = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.INTEGER, "", DashboardScreen.MAX_COLOR_ZONE_LENGTH);
-        textFieldExitParentLetter = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.LETTER, "A", 1);
-        textFieldExitParentNumber = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_INTEGER, "1", 2);
+        textFieldExitParentLetter = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.EXIT_CODE, "A", MAX_EXIT_CODE_LENGTH);
+        textFieldExitParentNumber = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_INTEGER, "1", MAX_EXIT_CODE_LENGTH);
         textFieldExitDestination = new WidgetBetterTextField("");
         buttonAddExitParent = UtilitiesClient.newButton(Text.translatable("gui.mtr.add_exit"), button -> checkClickDelay(() -> changeEditingExit("", -1)));
         buttonDoneExitParent = UtilitiesClient.newButton(Text.translatable("gui.done"), button -> checkClickDelay(this::onDoneExitParent));
@@ -305,8 +306,9 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
         this.editingDestinationIndex = parentExists() ? editingDestinationIndex : -1;
 
         if (editingExit != null) {
-            textFieldExitParentLetter.setValue(editingExit.toUpperCase(Locale.ENGLISH).replaceAll("[^A-Z]", ""));
-            textFieldExitParentNumber.setValue(editingExit.replaceAll("\\D", ""));
+            final String exitCode = editingExit.toUpperCase(Locale.ENGLISH);
+            textFieldExitParentLetter.setValue(Station.getExitLetterPart(exitCode));
+            textFieldExitParentNumber.setValue(Station.getExitNumberPart(exitCode));
         }
         if (editingDestinationIndex >= 0 && editingDestinationIndex < data.exits.get(editingExit).size()) {
             textFieldExitDestination.setValue(data.exits.get(editingExit).get(editingDestinationIndex));
@@ -327,15 +329,13 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
     }
 
     private void onDoneExitParent() {
-        final String parentLetter = textFieldExitParentLetter.getValue();
-        final String parentNumber = textFieldExitParentNumber.getValue();
-        if (!parentNumber.isEmpty()) {
-            try {
-                final String exitParent = parentLetter.isEmpty() ? String.valueOf(Integer.parseInt(parentNumber)) : parentLetter + Integer.parseInt(parentNumber);
-                data.setExitParent(editingExit, exitParent, packet -> PacketTrainDataGuiClient.sendUpdate(PACKET_UPDATE_STATION, packet));
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        String exitParent = (textFieldExitParentLetter.getValue() + textFieldExitParentNumber.getValue()).replaceAll("[^A-Z0-9]", "");
+        if (exitParent.length() > MAX_EXIT_CODE_LENGTH) {
+            exitParent = exitParent.substring(0, MAX_EXIT_CODE_LENGTH);
+        }
+        if (!exitParent.isEmpty()) {
+            final String newParent = exitParent;
+            data.setExitParent(editingExit, newParent, packet -> PacketTrainDataGuiClient.sendUpdate(PACKET_UPDATE_STATION, packet));
         }
         changeEditingExit(null, -1);
     }

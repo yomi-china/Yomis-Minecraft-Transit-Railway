@@ -2,6 +2,8 @@ package mtr.webdashboard.servlet;
 
 import com.google.gson.JsonObject;
 import mtr.webdashboard.WebDashboardDataService;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 
 import javax.servlet.AsyncContext;
 import javax.servlet.AsyncEvent;
@@ -10,6 +12,13 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 
+/**
+ * Shared response helpers for the dashboard endpoints.
+ * <p>
+ * Every failure body carries the fine-grained {@code error} key plus the numeric code derived from
+ * it, and any harmless technical detail the caller can supply. The page shows the number, the log
+ * shows the same number, and the mapping lives in {@link WebDashboardErrorCode} only.
+ */
 public interface WebDashboardServletHandler {
 
 	String CONTENT_TYPE_JSON = "application/json; charset=utf-8";
@@ -20,7 +29,11 @@ public interface WebDashboardServletHandler {
 	}
 
 	static void sendError(HttpServletResponse response, int status, String error) {
-		writeBody(response, status, "{\"error\":\"" + error + "\"}");
+		sendError(response, status, error, null);
+	}
+
+	static void sendError(HttpServletResponse response, int status, String error, String detail) {
+		writeBody(response, status, WebDashboardErrorCode.json(error, detail));
 	}
 
 	static void writeBody(HttpServletResponse response, int status, String json) {
@@ -34,7 +47,7 @@ public interface WebDashboardServletHandler {
 			response.getOutputStream().write(body);
 			response.getOutputStream().flush();
 		} catch (Exception e) {
-			e.printStackTrace();
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "could not write an HTTP response", e);
 		}
 	}
 
@@ -53,7 +66,7 @@ public interface WebDashboardServletHandler {
 					writer.write(body);
 				}
 			} catch (Exception e) {
-				System.out.println("[MTR-WebDashboard] Failed to write a response: " + e);
+				WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL, "the client went away before the response was written");
 			} finally {
 				complete(asyncContext);
 			}
@@ -61,9 +74,11 @@ public interface WebDashboardServletHandler {
 	}
 
 	static void completeWithError(AsyncContext asyncContext, int status, String error) {
-		final JsonObject json = new JsonObject();
-		json.addProperty("error", error);
-		completeWith(asyncContext, status, json.toString());
+		completeWithError(asyncContext, status, error, null);
+	}
+
+	static void completeWithError(AsyncContext asyncContext, int status, String error, String detail) {
+		completeWith(asyncContext, status, WebDashboardErrorCode.json(error, detail));
 	}
 
 	private static void complete(AsyncContext asyncContext) {
@@ -83,8 +98,10 @@ public interface WebDashboardServletHandler {
 
 		@Override
 		public void onTimeout(AsyncEvent event) {
-			System.out.println("[MTR-WebDashboard] Timed out waiting for the game thread to answer a data request.");
-			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_GATEWAY_TIMEOUT, "game_thread_timeout");
+			WebDashboardLog.error(WebDashboardErrorCode.GAME_THREAD_TIMEOUT,
+					"the game thread did not answer within " + ASYNC_TIMEOUT_MILLIS + " ms");
+			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_GATEWAY_TIMEOUT,
+					"game_thread_timeout", "no answer from the game thread within " + ASYNC_TIMEOUT_MILLIS + " ms");
 		}
 
 		@Override

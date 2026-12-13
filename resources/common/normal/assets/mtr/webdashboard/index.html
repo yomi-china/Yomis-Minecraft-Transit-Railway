@@ -6,9 +6,9 @@
 	<meta name="color-scheme" content="light dark">
 	<meta name="robots" content="noindex">
 	<title>YMTR Web Dashboard</title>
-	<link rel="stylesheet" href="index.css?v=114">
-	<link rel="stylesheet" href="welcome.css?v=114">
-	<script type="module" src="app.js?v=114"></script>
+	<link rel="stylesheet" href="index.css?v=115">
+	<link rel="stylesheet" href="welcome.css?v=115">
+	<script type="module" src="app.js?v=115"></script>
 </head>
 <body data-view="checking" data-theme="dark">
 <script>
@@ -206,6 +206,15 @@
 		<div class="welcome-copy">
 			<h1 class="welcome-title" id="welcome-title"><span id="welcome-title-text"></span></h1>
 			<p class="welcome-subtitle" id="welcome-subtitle"></p>
+			<div class="welcome-diag-wrap" id="welcome-diag-wrap" hidden>
+				<button class="welcome-diag" id="welcome-diag" type="button" aria-expanded="false" aria-controls="welcome-diag-panel">
+					<span class="welcome-diag__code" id="welcome-diag-code"></span>
+					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+						<path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/>
+					</svg>
+				</button>
+				<dl class="welcome-diag__panel" id="welcome-diag-panel" hidden></dl>
+			</div>
 		</div>
 
 		<div class="welcome-actions">
@@ -227,6 +236,10 @@
 				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
 					<path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/>
 				</svg>
+			</button>
+
+			<button class="welcome-help welcome-retry" id="welcome-retry" type="button" hidden>
+				<span data-i18n="retry">Retry</span>
 			</button>
 
 			<dl class="welcome-meta" id="meta" hidden>

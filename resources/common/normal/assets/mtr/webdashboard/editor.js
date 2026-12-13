@@ -1,6 +1,6 @@
-import { f, t } from './i18n.js?v=114';
-import { hasOriginCorner, isValidCorner } from './areafit.js?v=114';
-import { MAX_STOPS, isCircularStops, stopsFromRoute, stopsPayload } from './stops.js?v=114';
+import { f, t } from './i18n.js?v=115';
+import { hasOriginCorner, isValidCorner } from './areafit.js?v=115';
+import { MAX_STOPS, isCircularStops, stopsFromRoute, stopsPayload } from './stops.js?v=115';
 
 /** The longest name a packet can carry, matching the server's own limit. */
 export const MAX_NAME_LENGTH = 32767;

@@ -189,7 +189,8 @@ public final class WebDashboardTrainStreams {
 		void begin() {
 			writeRaw("retry: 3000\n\n");
 			scheduleFlush();
-			System.out.println("[MTR-WebDashboard] Train stream opened for " + dimension + " (hz=" + hz + ", limit=" + limit + ")");
+			WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL,
+					"train stream opened for " + dimension + " (hz=" + hz + ", limit=" + limit + ")");
 		}
 
 		void offer(WebDashboardTrainTracker.Sample sample) {
@@ -426,7 +427,8 @@ public final class WebDashboardTrainStreams {
 				asyncContext.complete();
 			} catch (Exception ignored) {
 			}
-			System.out.println("[MTR-WebDashboard] Train stream closed (" + reason + ") after " + framesSent + " train frames");
+			WebDashboardLog.debug(WebDashboardErrorCode.INTERNAL,
+					"train stream closed (" + reason + ") after " + framesSent + " frames");
 		}
 	}
 }
