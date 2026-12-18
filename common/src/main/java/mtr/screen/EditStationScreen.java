@@ -307,8 +307,11 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 
         if (editingExit != null) {
             final String exitCode = editingExit.toUpperCase(Locale.ENGLISH);
-            textFieldExitParentLetter.setValue(Station.getExitLetterPart(exitCode));
-            textFieldExitParentNumber.setValue(Station.getExitNumberPart(exitCode));
+            final String redirectedLetter = exitCode.replaceAll("[^A-Z]", "");
+            final String redirectedNumber = exitCode.replaceAll("\\D", "");
+            final boolean redirected = !redirectedLetter.isEmpty() && (redirectedLetter + redirectedNumber).equals(exitCode);
+            textFieldExitParentLetter.setValue(redirected ? redirectedLetter : Station.getExitLetterPart(exitCode));
+            textFieldExitParentNumber.setValue(redirected ? redirectedNumber : Station.getExitNumberPart(exitCode));
         }
         if (editingDestinationIndex >= 0 && editingDestinationIndex < data.exits.get(editingExit).size()) {
             textFieldExitDestination.setValue(data.exits.get(editingExit).get(editingDestinationIndex));
@@ -329,7 +332,14 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
     }
 
     private void onDoneExitParent() {
-        String exitParent = (textFieldExitParentLetter.getValue() + textFieldExitParentNumber.getValue()).replaceAll("[^A-Z0-9]", "");
+        final String parentLetter = textFieldExitParentLetter.getValue();
+        final String parentNumber = textFieldExitParentNumber.getValue();
+        String exitParent;
+        if (!parentNumber.isEmpty() && parentNumber.chars().allMatch(ch -> ch >= '0' && ch <= '9') && parentNumber.length() < 10) {
+            exitParent = parentLetter + Integer.parseInt(parentNumber);
+        } else {
+            exitParent = (parentLetter + parentNumber).replaceAll("[^A-Z0-9]", "");
+        }
         if (exitParent.length() > MAX_EXIT_CODE_LENGTH) {
             exitParent = exitParent.substring(0, MAX_EXIT_CODE_LENGTH);
         }

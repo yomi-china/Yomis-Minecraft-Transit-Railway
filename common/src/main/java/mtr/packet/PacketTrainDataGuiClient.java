@@ -105,9 +105,14 @@ public class PacketTrainDataGuiClient extends PacketTrainDataBase {
 	public static void openDashboardScreenS2C(Minecraft minecraftClient, FriendlyByteBuf packet) {
 		final TransportMode transportMode = EnumHelper.valueOf(TransportMode.TRAIN, packet.readUtf());
 		final boolean useTimeAndWindSync = packet.readBoolean();
-		minecraftClient.execute(() -> {
-			if (!(minecraftClient.screen instanceof DashboardScreen)) {
-				UtilitiesClient.setScreen(minecraftClient, new DashboardScreen(transportMode, useTimeAndWindSync));
+		openDashboardScreen(transportMode, useTimeAndWindSync);
+	}
+
+	public static void openDashboardScreen(TransportMode transportMode, boolean useTimeAndWindSync) {
+		final Minecraft minecraft = Minecraft.getInstance();
+		minecraft.execute(() -> {
+			if (!(minecraft.screen instanceof DashboardScreen)) {
+				UtilitiesClient.setScreen(minecraft, new DashboardScreen(transportMode, useTimeAndWindSync));
 			}
 		});
 	}
