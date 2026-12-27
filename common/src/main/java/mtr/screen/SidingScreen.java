@@ -20,6 +20,7 @@ import mtr.mappings.Text;
 import mtr.mappings.UtilitiesClient;
 import mtr.packet.IPacket;
 import mtr.packet.PacketTrainDataGuiClient;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -49,7 +50,10 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 	private final WidgetBetterTextField textFieldMaxTrains;
 	private final WidgetBetterTextField textFieldAcceleration;
 	private final WidgetBetterTextField textFieldDeceleration;
+	private final WidgetBetterTextField textFieldMaxVehicleSpeed;
 	private final WidgetBetterCheckbox buttonIsManual;
+	private final WidgetBetterCheckbox buttonShuntMode;
+	private final WidgetBetterCheckbox buttonShuntIgnoreOneWay;
 	private final WidgetBetterCheckbox buttonPredictiveBraking;
 	private final WidgetBetterCheckbox buttonDelayedAcceleration;
 	private final WidgetShorterSlider sliderMaxManualSpeed;
@@ -61,10 +65,14 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 	private static final Component MANUAL_TO_AUTOMATIC_TIME = Text.translatable("gui.mtr.manual_to_automatic_time");
 	private static final Component PREDICTIVE_BRAKING_TEXT = Text.translatable("gui.mtr.predictive_braking");
 	private static final Component MAX_MANUAL_SPEED = Text.translatable("gui.mtr.max_manual_speed");
+	private static final Component MAX_VEHICLE_SPEED_TEXT = Text.translatable("gui.mtr.max_vehicle_speed");
+	private static final Component MAX_VEHICLE_SPEED_HINT = Text.translatable("gui.mtr.max_vehicle_speed_hint");
 	private static final int MAX_TRAINS_TEXT_LENGTH = 3;
 	private static final int MAX_TRAINS_WIDTH = 80;
 	private static final int DESCRIPTION_WIDTH = 160;
 	private static final int SLIDER_SCALE = 1000;
+	private static final int MAX_VEHICLE_SPEED_TEXT_LENGTH = 4;
+	private static final int MAX_VEHICLE_SPEED_FIELD_WIDTH = 60;
 	private static final float ACCELERATION_UNIT_CONVERSION_1 = 20 * 20; // m/tick^2 to m/s^2
 	private static final float ACCELERATION_UNIT_CONVERSION_2 = ACCELERATION_UNIT_CONVERSION_1 * 3.6F; // m/tick^2 to km/h/s
 	/** Room for the two labels above the acceleration/deceleration row, taken from the rows below it. */
@@ -85,6 +93,9 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 				Text.translatable("gui.mtr.acceleration").getString(), 8);
 		textFieldDeceleration = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_FLOAT,
 				Text.translatable("gui.mtr.deceleration").getString(), 8);
+		// An empty field means "no limit", which is what the hint inside the box says.
+		textFieldMaxVehicleSpeed = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_INTEGER,
+				MAX_VEHICLE_SPEED_HINT.getString(), MAX_VEHICLE_SPEED_TEXT_LENGTH);
 		buttonIsManual = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.is_manual"), checked -> {
 			if (checked && !textFieldMaxTrains.getValue().equals("1")) {
 				textFieldMaxTrains.setValue("1");
@@ -92,6 +103,11 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			setIsSelectingTrain(false);
 		});
 		buttonPredictiveBraking = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.predictive_braking"), checked -> setIsSelectingTrain(false));
+		buttonShuntMode = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_mode"), checked -> {
+			layoutShuntRow();
+			setIsSelectingTrain(false);
+		});
+		buttonShuntIgnoreOneWay = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.shunt_ignore_one_way"), checked -> setIsSelectingTrain(false));
 		buttonDelayedAcceleration = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.delayed_acceleration"), checked -> setIsSelectingTrain(false));
 		sliderMaxManualSpeed = new WidgetShorterSlider(0, MAX_TRAINS_WIDTH, RailType.DIAMOND.ordinal(), this::speedSliderFormatter, null);
 		buttonUnlimitedTrains = new WidgetBetterCheckbox(0, 0, 0, SQUARE_SIZE, Text.translatable("gui.mtr.unlimited_vehicles"), checked -> {
@@ -140,22 +156,36 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		});
 
 		IDrawing.setPositionAndWidth(textFieldAcceleration, accelerationFieldX(), accelerationFieldY(), accelerationFieldWidth());
+		textFieldAcceleration.setFieldHeight(ACCELERATION_FIELD_HEIGHT);
 		textFieldAcceleration.setValue(formatAcceleration(savedRailBase.getAccelerationConstant()));
 		textFieldAcceleration.setResponder(text -> setIsSelectingTrain(false));
 
 		IDrawing.setPositionAndWidth(textFieldDeceleration, decelerationFieldX(), accelerationFieldY(), accelerationFieldWidth());
+		textFieldDeceleration.setFieldHeight(ACCELERATION_FIELD_HEIGHT);
 		textFieldDeceleration.setValue(formatAcceleration(savedRailBase.getDecelerationConstant()));
 		textFieldDeceleration.setResponder(text -> setIsSelectingTrain(false));
 
-		final int checkboxY = SQUARE_SIZE * 5 + TEXT_FIELD_PADDING * 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT;
+		final int checkboxY = checkboxRowY();
 		final int predictiveBrakingRight = SQUARE_SIZE + 24 + font.width(PREDICTIVE_BRAKING_TEXT) + TEXT_PADDING;
 		IDrawing.setPositionAndWidth(buttonPredictiveBraking, SQUARE_SIZE, checkboxY, predictiveBrakingRight - SQUARE_SIZE);
 		buttonPredictiveBraking.setChecked(savedRailBase.getEnablePredictiveBraking());
 
-		IDrawing.setPositionAndWidth(buttonDelayedAcceleration, predictiveBrakingRight, checkboxY, width - predictiveBrakingRight - SQUARE_SIZE);
+		// The vehicle speed limit takes the right end of the same row: its label, then its field. The delayed
+		// acceleration checkbox keeps everything in between.
+		final int delayedAccelerationRight = vehicleSpeedLabelX() - TEXT_PADDING;
+		IDrawing.setPositionAndWidth(buttonDelayedAcceleration, predictiveBrakingRight, checkboxY, Math.max(60, delayedAccelerationRight - predictiveBrakingRight));
 		buttonDelayedAcceleration.setChecked(savedRailBase.getEnableDelayedAcceleration());
 
+		IDrawing.setPositionAndWidth(textFieldMaxVehicleSpeed, vehicleSpeedFieldX(), checkboxY, MAX_VEHICLE_SPEED_FIELD_WIDTH);
+		final int maxVehicleSpeed = savedRailBase.getMaxVehicleSpeed();
+		// An empty value is the "no limit" state; setting it also makes the widget show its hint when empty.
+		textFieldMaxVehicleSpeed.setValue(maxVehicleSpeed > 0 ? String.valueOf(maxVehicleSpeed) : "");
+		textFieldMaxVehicleSpeed.setResponder(text -> setIsSelectingTrain(false));
+
 		IDrawing.setPositionAndWidth(buttonIsManual, SQUARE_SIZE, SQUARE_SIZE * 6 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, width - textWidth - SQUARE_SIZE * 2);
+		buttonShuntMode.setChecked(savedRailBase.getShuntMode());
+		buttonShuntIgnoreOneWay.setChecked(savedRailBase.getShuntIgnoreOneWay());
+		layoutShuntRow();
 
 		UtilitiesClient.setWidgetX(sliderMaxManualSpeed, SQUARE_SIZE + textWidth);
 		UtilitiesClient.setWidgetY(sliderMaxManualSpeed, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT);
@@ -174,7 +204,10 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			addDrawableChild(textFieldDeceleration);
 			addDrawableChild(buttonPredictiveBraking);
 			addDrawableChild(buttonDelayedAcceleration);
+			addDrawableChild(textFieldMaxVehicleSpeed);
 			addDrawableChild(buttonIsManual);
+			addDrawableChild(buttonShuntMode);
+			addDrawableChild(buttonShuntIgnoreOneWay);
 			addDrawableChild(sliderMaxManualSpeed);
 		}
 	}
@@ -186,22 +219,27 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		textFieldMaxTrains.tick();
 		textFieldAcceleration.tick();
 		textFieldDeceleration.tick();
+		textFieldMaxVehicleSpeed.tick();
 	}
 
 	@Override
 	public void render(PoseStack matrices, int mouseX, int mouseY, float delta) {
 		super.render(matrices, mouseX, mouseY, delta);
 		if (!isSelectingTrain) {
-			drawString(matrices, font, SELECTED_TRAIN_TEXT, SQUARE_SIZE, SQUARE_SIZE * 2 + TEXT_FIELD_PADDING + TEXT_PADDING, ARGB_WHITE);
+			font.drawShadow(matrices, SELECTED_TRAIN_TEXT, SQUARE_SIZE, SQUARE_SIZE * 2 + TEXT_FIELD_PADDING + TEXT_PADDING, ARGB_WHITE);
 			if (showScheduleControls) {
-				drawString(matrices, font, MAX_TRAINS_TEXT, SQUARE_SIZE, SQUARE_SIZE * 3 + TEXT_FIELD_PADDING * 3 / 2 + TEXT_PADDING, ARGB_WHITE);
+				font.drawShadow(matrices, MAX_TRAINS_TEXT, SQUARE_SIZE, SQUARE_SIZE * 3 + TEXT_FIELD_PADDING * 3 / 2 + TEXT_PADDING, ARGB_WHITE);
 				// The two rates share one row, so each gets its own label directly above its field instead of
 				// the single left-hand label the other rows use.
-				drawString(matrices, font, ACCELERATION_CONSTANT_TEXT, accelerationFieldX(), accelerationLabelY(), ARGB_WHITE);
-				drawString(matrices, font, DECELERATION_CONSTANT_TEXT, decelerationFieldX(), accelerationLabelY(), ARGB_WHITE);
+				font.drawShadow(matrices, ACCELERATION_CONSTANT_TEXT, accelerationFieldX(), accelerationLabelY(), ARGB_WHITE);
+				font.drawShadow(matrices, DECELERATION_CONSTANT_TEXT, decelerationFieldX(), accelerationLabelY(), ARGB_WHITE);
+				// The label of the vehicle speed limit sits outside its field, on the left of it.
+				font.drawShadow(matrices, MAX_VEHICLE_SPEED_TEXT, vehicleSpeedLabelX(), checkboxRowY() + (SQUARE_SIZE - TEXT_HEIGHT) / 2, ARGB_WHITE);
 				if (buttonIsManual.selected()) {
-					drawString(matrices, font, MAX_MANUAL_SPEED, SQUARE_SIZE, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
-					drawString(matrices, font, MANUAL_TO_AUTOMATIC_TIME, SQUARE_SIZE, SQUARE_SIZE * 8 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
+					if (!buttonShuntMode.selected()) {
+						font.drawShadow(matrices, MAX_MANUAL_SPEED, SQUARE_SIZE, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
+					}
+					font.drawShadow(matrices, MANUAL_TO_AUTOMATIC_TIME, SQUARE_SIZE, SQUARE_SIZE * 8 + TEXT_FIELD_PADDING * 2 + TEXT_PADDING + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT, ARGB_WHITE);
 				}
 			}
 		} else {
@@ -255,6 +293,14 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		final boolean enablePredictiveBraking = buttonPredictiveBraking.selected();
 		final boolean enableDelayedAcceleration = buttonDelayedAcceleration.selected();
 		final int maxManualSpeed = sliderMaxManualSpeed.getIntValue();
+		// An empty box, or one holding something unparseable, means "no vehicle limit"; the value is clamped to
+		// the range the model accepts here as well, so an unchanged setting is recognised as unchanged below.
+		int maxVehicleSpeed;
+		try {
+			maxVehicleSpeed = Math.min(Train.MAX_VEHICLE_SPEED, Math.max(0, Integer.parseInt(textFieldMaxVehicleSpeed.getValue().trim())));
+		} catch (Exception ignored) {
+			maxVehicleSpeed = 0;
+		}
 		final int minutes = sliderDwellTimeMin.getIntValue();
 		final float second = sliderDwellTimeSec.getIntValue() / 2F;
 		final int dwellTime = (int) ((second + minutes * SECONDS_PER_MINUTE) * 2);
@@ -267,6 +313,22 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 			savedRailBase.setUnlimitedTrains(buttonUnlimitedTrains.selected(), maxTrains, isManual, maxManualSpeed, accelerationConstant, dwellTime, false, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
 		}
 		savedRailBase.setUnlimitedTrains(buttonUnlimitedTrains.selected(), maxTrains, isManual, maxManualSpeed, enablePredictiveBraking, accelerationConstant, decelerationConstant, dwellTime, oldAcceleration != accelerationConstant || oldDeceleration != decelerationConstant || oldIsManual != isManual || oldMaxManualSpeed != maxManualSpeed || oldDwellTime != dwellTime, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		// Its own update key, so the two setUnlimitedTrains call shapes above keep their old payloads intact and
+		// an addon that writes them can never clear the vehicle limit this screen just set. Only sent when it
+		// actually changed, so simply opening and closing the screen changes nothing and logs nothing.
+		if (maxVehicleSpeed != savedRailBase.getMaxVehicleSpeed()) {
+			savedRailBase.setMaxVehicleSpeed(maxVehicleSpeed, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		}
+		final boolean shuntMode = buttonIsManual.selected() && buttonShuntMode.selected();
+		if (shuntMode != savedRailBase.getShuntMode()) {
+			savedRailBase.setShuntMode(shuntMode, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		}
+		// The override is only reachable while shunting is enabled, but its last state is kept rather than
+		// gated on the checkbox: turning shunting off and on again must not silently drop the choice.
+		final boolean shuntIgnoreOneWay = buttonShuntIgnoreOneWay.selected();
+		if (shuntIgnoreOneWay != savedRailBase.getShuntIgnoreOneWay()) {
+			savedRailBase.setShuntIgnoreOneWay(shuntIgnoreOneWay, packet -> PacketTrainDataGuiClient.sendUpdate(getPacketIdentifier(), packet));
+		}
 		super.onClose();
 	}
 
@@ -318,6 +380,21 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		return accelerationLabelY() + TEXT_HEIGHT;
 	}
 
+	/** Top of the row that holds the two braking checkboxes and the vehicle speed limit. */
+	private static int checkboxRowY() {
+		return SQUARE_SIZE * 5 + TEXT_FIELD_PADDING * 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT;
+	}
+
+	/** Left edge of the vehicle speed limit field, which is anchored to the right end of its row. */
+	private int vehicleSpeedFieldX() {
+		return width - SQUARE_SIZE - MAX_VEHICLE_SPEED_FIELD_WIDTH;
+	}
+
+	/** Left edge of the "vehicle speed limit" label, which sits outside the field on its left. */
+	private int vehicleSpeedLabelX() {
+		return vehicleSpeedFieldX() - TEXT_PADDING - font.width(MAX_VEHICLE_SPEED_TEXT);
+	}
+
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
 		availableTrainsList.mouseMoved(mouseX, mouseY);
@@ -363,6 +440,29 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		setIsSelectingTrain(true);
 	}
 
+	private static int shuntRowY() {
+		return SQUARE_SIZE * 7 + TEXT_FIELD_PADDING * 2 + 2 + ACCELERATION_BLOCK_EXTRA_HEIGHT;
+	}
+
+	private void layoutShuntRow() {
+		final int y = shuntRowY();
+		final int rightShift = SQUARE_SIZE;
+
+		if (buttonShuntMode.selected()) {
+			final int fullWidth = Math.max(160, width - SQUARE_SIZE * 2 - rightShift);
+			final int half = (fullWidth - TEXT_FIELD_PADDING) / 2;
+			IDrawing.setPositionAndWidth(buttonShuntMode, SQUARE_SIZE + rightShift, y, half);
+			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, SQUARE_SIZE + rightShift + half + TEXT_FIELD_PADDING, y, fullWidth - half - TEXT_FIELD_PADDING);
+		} else {
+			final int sliderTextExtraWidth = 60;
+			final int start = SQUARE_SIZE + textWidth + MAX_TRAINS_WIDTH + TEXT_FIELD_PADDING + sliderTextExtraWidth;
+			final int fullWidth = Math.max(60, width - SQUARE_SIZE - start);
+
+			IDrawing.setPositionAndWidth(buttonShuntMode, start, y, fullWidth);
+			IDrawing.setPositionAndWidth(buttonShuntIgnoreOneWay, start, y, fullWidth);
+		}
+	}
+
 	private void setIsSelectingTrain(boolean isSelectingTrain) {
 		this.isSelectingTrain = isSelectingTrain;
 		buttonSelectTrain.visible = !isSelectingTrain;
@@ -371,9 +471,12 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		textFieldAcceleration.visible = !isSelectingTrain;
 		textFieldDeceleration.visible = !isSelectingTrain;
 		buttonIsManual.visible = !isSelectingTrain;
+		buttonShuntMode.visible = !isSelectingTrain && buttonIsManual.selected();
+		buttonShuntIgnoreOneWay.visible = !isSelectingTrain && buttonIsManual.selected() && buttonShuntMode.selected();
 		buttonPredictiveBraking.visible = !isSelectingTrain;
 		buttonDelayedAcceleration.visible = !isSelectingTrain;
-		sliderMaxManualSpeed.visible = !isSelectingTrain && buttonIsManual.selected();
+		textFieldMaxVehicleSpeed.visible = !isSelectingTrain;
+		sliderMaxManualSpeed.visible = !isSelectingTrain && buttonIsManual.selected() && !buttonShuntMode.selected();
 		sliderDwellTimeMin.visible = !isSelectingTrain && buttonIsManual.selected();
 		sliderDwellTimeSec.visible = !isSelectingTrain && buttonIsManual.selected();
 		buttonSelectTrain.setMessage(TrainClientRegistry.getTrainProperties(savedRailBase.getTrainId()).name);
@@ -406,10 +509,10 @@ public class SidingScreen extends SavedRailScreenBase<Siding> implements Icons {
 		for (final FormattedCharSequence formattedCharSequence : splitText) {
 			final int nextY = newY + TEXT_HEIGHT + 2;
 			if (nextY > height - SQUARE_SIZE - TEXT_HEIGHT) {
-				font.draw(matrices, "...", width - DESCRIPTION_WIDTH - SQUARE_SIZE, newY, color);
+				font.drawShadow(matrices, "...", width - DESCRIPTION_WIDTH - SQUARE_SIZE, newY, color);
 				return height;
 			} else {
-				font.draw(matrices, formattedCharSequence, width - DESCRIPTION_WIDTH - SQUARE_SIZE, newY, color);
+				font.drawShadow(matrices, formattedCharSequence, width - DESCRIPTION_WIDTH - SQUARE_SIZE, newY, color);
 			}
 			newY = nextY;
 		}

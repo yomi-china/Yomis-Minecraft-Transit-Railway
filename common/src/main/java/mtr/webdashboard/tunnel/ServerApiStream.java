@@ -1,5 +1,7 @@
 package mtr.webdashboard.tunnel;
 
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.io.IOException;
@@ -215,7 +217,7 @@ public final class ServerApiStream {
 			WebDashboardTunnelServer.sendClose(player, id, reason);
 		}
 		WebDashboardTunnelServer.remove(player.getUUID(), id, this);
-		System.out.println("[MTR-WebDashboard] Tunnel stream " + id + " closed (reason " + reason
+		WebDashboardLog.debug(WebDashboardErrorCode.TUNNEL_RESET, "tunnel stream " + id + " closed (reason " + reason
 				+ ", active " + WebDashboardTunnelServer.getActiveStreamCount() + ")");
 	}
 

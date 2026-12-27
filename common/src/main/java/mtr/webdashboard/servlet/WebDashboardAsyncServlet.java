@@ -1,18 +1,15 @@
 package mtr.webdashboard.servlet;
 
-import com.google.gson.JsonObject;
-import mtr.webdashboard.WebDashboardDataService;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardRuntime;
 import mtr.webdashboard.WebDashboardSession;
 import net.minecraft.server.MinecraftServer;
 
 import javax.servlet.AsyncContext;
-import javax.servlet.AsyncEvent;
-import javax.servlet.AsyncListener;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.io.PrintWriter;
 import java.util.function.Function;
 
 public class WebDashboardAsyncServlet extends HttpServlet {
@@ -41,7 +38,8 @@ public class WebDashboardAsyncServlet extends HttpServlet {
 		try {
 			asyncContext = request.startAsync();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not start an async context for " + request.getRequestURI() + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"could not start an async context for " + request.getRequestURI(), e);
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
 			return;
 		}
@@ -52,7 +50,8 @@ public class WebDashboardAsyncServlet extends HttpServlet {
 		try {
 			server.execute(() -> buildAndWrite(asyncContext, server, request));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not schedule work on the game thread: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.NO_SERVER,
+					"could not schedule work on the game thread", e);
 			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server_stopping");
 		}
 	}
@@ -62,9 +61,10 @@ public class WebDashboardAsyncServlet extends HttpServlet {
 		try {
 			json = responseBuilder.apply(server);
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Failed to build the response for " + request.getRequestURI() + ": " + e);
-			e.printStackTrace();
-			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "build_failed");
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"failed to build the response for " + request.getRequestURI(), e);
+			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+					"build_failed", "the response could not be built on the game thread");
 			return;
 		}
 

@@ -46,7 +46,6 @@ public final class WebDashboardPermissions {
 	public static boolean setPermission(UUID uuid, boolean granted, String name) {
 		final WebDashboardSettings settings = WebDashboardSettings.get();
 		settings.setPermissionEntry(uuid, granted, name);
-		log("Set " + (name == null || name.isEmpty() ? uuid.toString() : name + " (" + uuid + ")") + " to " + (granted ? "ON" : "OFF"));
 		return settings.save();
 	}
 
@@ -55,7 +54,6 @@ public final class WebDashboardPermissions {
 		if (!settings.removePermissionEntry(uuid)) {
 			return false;
 		}
-		log("Removed the explicit entry for " + uuid + ", it now follows the op-level rule");
 		settings.save();
 		return true;
 	}
@@ -101,9 +99,5 @@ public final class WebDashboardPermissions {
 			}
 		}
 		return uuids;
-	}
-
-	private static void log(String message) {
-		System.out.println("[MTR-WebDashboard] " + message);
 	}
 }

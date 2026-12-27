@@ -114,25 +114,29 @@ export function buildRows(world, index, tab, mode, search) {
 }
 
 function buildStationRows(world, index) {
-	return (world.stations || []).map(station => ({
-		id: station.id,
-		name: formatName(station.name),
-		color: station.color,
-		mode: null,
-		summary: [
-			{ key: 'summaryPlatforms', value: (station.platformIds || []).length },
-			{ key: 'summaryZone', value: station.zone || 0 }
-		],
-		raw: station
-	}));
+	return (world.stations || []).map(station => {
+		const platforms = (station.platformIds || []).length;
+		return {
+			id: station.id,
+			name: formatName(station.name),
+			color: station.color,
+			mode: null,
+			summary: [
+				{ key: platforms === 1 ? 'summaryPlatformOne' : 'summaryPlatforms', value: platforms },
+				{ key: 'summaryZone', value: station.zone || 0 }
+			],
+			raw: station
+		};
+	});
 }
 
 function buildRouteRows(world, index, mode) {
 	return (world.routes || [])
 		.filter(route => mode === MODE_ALL || route.transportMode === mode)
 		.map(route => {
+			const stops = (route.platformIds || []).length;
 			const summary = [
-				{ key: 'summaryStops', value: (route.platformIds || []).length }
+				{ key: stops === 1 ? 'summaryStopOne' : 'summaryStops', value: stops }
 			];
 			const depot = route.depotId ? index.depotById.get(route.depotId) : null;
 			if (depot) {
@@ -157,17 +161,21 @@ function buildDepotRows(world, index, mode) {
 
 	return (world.depots || [])
 		.filter(depot => mode === MODE_ALL || depot.transportMode === mode)
-		.map(depot => ({
-			id: depot.id,
-			name: formatName(depot.name),
-			color: depot.color,
-			mode: depot.transportMode,
-			summary: [
-				{ key: 'summarySidings', value: sidingCountByDepotId.get(depot.id) || 0 },
-				{ key: 'summaryRoutes', value: (depot.routeIds || []).length }
-			],
-			raw: depot
-		}));
+		.map(depot => {
+			const sidings = sidingCountByDepotId.get(depot.id) || 0;
+			const routes = (depot.routeIds || []).length;
+			return {
+				id: depot.id,
+				name: formatName(depot.name),
+				color: depot.color,
+				mode: depot.transportMode,
+				summary: [
+					{ key: sidings === 1 ? 'summarySidingOne' : 'summarySidings', value: sidings },
+					{ key: routes === 1 ? 'summaryRouteOne' : 'summaryRoutes', value: routes }
+				],
+				raw: depot
+			};
+		});
 }
 
 /**

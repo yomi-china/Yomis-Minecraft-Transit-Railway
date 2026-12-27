@@ -95,7 +95,7 @@ public class WidgetBetterTextField extends EditBox implements IGui {
 	}
 
 	public enum TextFieldFilter {
-		POSITIVE_INTEGER("\\D"), INTEGER("[^-\\d]"), HEX("[^\\dA-F]"), LETTER("[^A-Z]"), POSITIVE_FLOAT("[^\\d.]");
+		POSITIVE_INTEGER("\\D"), INTEGER("[^-\\d]"), HEX("[^\\dA-F]"), LETTER("[^A-Z]"), EXIT_CODE("[^A-Z0-9]"), POSITIVE_FLOAT("[^\\d.]");
 
 		private final String filter;
 

@@ -78,7 +78,8 @@ export function centerOn(view, worldX, worldZ) {
 }
 
 /**
- * @param {number} paddingPx margin kept on each side.
+ * @param {number|{left: number, right: number, top: number, bottom: number}} paddingPx margin kept on each
+ *        side; an object reserves different space per side (the sidebar and the edit card).
  * @returns {View} a view showing the whole box, or the input unchanged when the box is degenerate.
  */
 export function fitBounds(view, minX, minZ, maxX, maxZ, paddingPx = 32) {
@@ -86,15 +87,27 @@ export function fitBounds(view, minX, minZ, maxX, maxZ, paddingPx = 32) {
 		return view;
 	}
 
-	const usableWidth = Math.max(1, view.width - paddingPx * 2);
-	const usableHeight = Math.max(1, view.height - paddingPx * 2);
+	const insets = typeof paddingPx === 'number'
+		? { left: paddingPx, right: paddingPx, top: paddingPx, bottom: paddingPx }
+		: {
+			left: paddingPx.left || 0,
+			right: paddingPx.right || 0,
+			top: paddingPx.top || 0,
+			bottom: paddingPx.bottom || 0
+		};
+
+	const usableWidth = Math.max(1, view.width - insets.left - insets.right);
+	const usableHeight = Math.max(1, view.height - insets.top - insets.bottom);
 	const spanX = Math.max(1, maxX - minX);
 	const spanZ = Math.max(1, maxZ - minZ);
+	const scale = clampScale(Math.min(usableWidth / spanX, usableHeight / spanZ));
+	const freeCentreX = insets.left + usableWidth / 2;
+	const freeCentreY = insets.top + usableHeight / 2;
 
 	return {
-		centerX: (minX + maxX) / 2,
-		centerZ: (minZ + maxZ) / 2,
-		scale: clampScale(Math.min(usableWidth / spanX, usableHeight / spanZ)),
+		centerX: (minX + maxX) / 2 - (freeCentreX - view.width / 2) / scale,
+		centerZ: (minZ + maxZ) / 2 - (freeCentreY - view.height / 2) / scale,
+		scale,
 		width: view.width,
 		height: view.height
 	};
@@ -196,6 +209,42 @@ export function hitTestSavedRails(groups, worldX, worldZ) {
 		}
 	}
 	return null;
+}
+
+/**
+ * @param {Array<{id: string, hasArea: boolean, corner1: {x: number, z: number}, corner2: {x: number, z: number}}>} areas
+ * @param {number} worldX
+ * @param {number} worldZ
+ * @param {{mode?: string}} options depots are filtered by transport mode; stations are not
+ * @returns {{id: string, area: object, size: number}|null} the smallest area under the point, so nested
+ *          selections resolve to the tighter one
+ */
+export function hitTestAreas(areas, worldX, worldZ, options) {
+	if (!Array.isArray(areas)) {
+		return null;
+	}
+	const mode = options && options.mode ? options.mode : 'all';
+	let best = null;
+	for (const area of areas) {
+		if (!area || !area.hasArea || !isSaneArea(area.corner1, area.corner2)) {
+			continue;
+		}
+		if (mode !== 'all' && area.transportMode != null && area.transportMode !== mode) {
+			continue;
+		}
+		const minX = Math.min(area.corner1.x, area.corner2.x);
+		const maxX = Math.max(area.corner1.x, area.corner2.x);
+		const minZ = Math.min(area.corner1.z, area.corner2.z);
+		const maxZ = Math.max(area.corner1.z, area.corner2.z);
+		if (worldX < minX || worldX > maxX || worldZ < minZ || worldZ > maxZ) {
+			continue;
+		}
+		const size = (maxX - minX) * (maxZ - minZ);
+		if (!best || size < best.size) {
+			best = { id: String(area.id), area, size };
+		}
+	}
+	return best;
 }
 
 export function argbToRgba(argb) {

@@ -2,6 +2,8 @@ package mtr.webdashboard.servlet;
 
 import com.google.gson.JsonObject;
 import mtr.webdashboard.WebDashboardEdits;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardRuntime;
 import mtr.webdashboard.WebDashboardSession;
 import net.minecraft.resources.ResourceLocation;
@@ -48,6 +50,14 @@ public class WebDashboardWriteServlet extends HttpServlet {
 			return;
 		}
 
+		// Checked before reading: an oversized body would only fail later as a generic "bad request", which
+		// tells the client nothing about which limit it crossed. 413 is the status the page maps to its own
+		// message ("this change is too large for the server").
+		if (request.getContentLengthLong() > WebDashboardSession.MAX_REQUEST_BODY_CHARS) {
+			WebDashboardServletHandler.sendError(response, 413, "payload_too_large");
+			return;
+		}
+
 		final long objectId = parseId(request);
 		if (objectId == Long.MIN_VALUE) {
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_BAD_REQUEST, "bad_id");
@@ -70,7 +80,8 @@ public class WebDashboardWriteServlet extends HttpServlet {
 		try {
 			asyncContext = request.startAsync();
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not start an async context for " + request.getRequestURI() + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"could not start an async context for " + request.getRequestURI(), e);
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
 			return;
 		}
@@ -82,7 +93,7 @@ public class WebDashboardWriteServlet extends HttpServlet {
 		try {
 			server.execute(() -> applyAndWrite(asyncContext, session, objectId, body));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not schedule an edit on the game thread: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.NO_SERVER, "could not schedule an edit on the game thread", e);
 			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server_stopping");
 		}
 	}
@@ -101,9 +112,10 @@ public class WebDashboardWriteServlet extends HttpServlet {
 		} catch (WebDashboardEdits.EditFailure e) {
 			WebDashboardServletHandler.completeWith(asyncContext, e.getStatus(), e.toJson().toString());
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Failed to apply a " + kind + " edit to " + objectId + ": " + e);
-			e.printStackTrace();
-			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "edit_failed");
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"failed to apply a " + kind + " edit to " + objectId, e);
+			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+					"edit_failed", "the server could not apply that change");
 		}
 	}
 

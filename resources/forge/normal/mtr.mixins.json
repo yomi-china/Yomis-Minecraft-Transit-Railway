@@ -10,6 +10,7 @@
 		"EntitySetOldPosAndRotMixin",
 		"GameRendererMixin",
 		"LevelRendererMixin",
+		"MouseHandlerMixin",
 		"PlayerRendererOffsetMixin"
 	],
 	"server": [],

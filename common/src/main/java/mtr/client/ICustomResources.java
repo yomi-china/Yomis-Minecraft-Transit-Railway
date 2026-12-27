@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 public interface ICustomResources {
 
 	String CUSTOM_RESOURCES_ID = "mtr_custom_resources";
+	String YMTR_CUSTOM_RESOURCES_ID = "ymtr_custom_resources";
 	String CUSTOM_TRAIN_ID_PREFIX = "mtr_custom_train_";
 	String CUSTOM_SIGN_ID_PREFIX = "mtr_custom_sign_";
 
@@ -31,6 +32,10 @@ public interface ICustomResources {
 	String CUSTOM_TRAINS_DOOR_CLOSE_SOUND_TIME = "door_close_sound_time";
 	String CUSTOM_TRAINS_ACCEL_SOUND_AT_COAST = "accel_sound_at_coast";
 	String CUSTOM_TRAINS_CONST_PLAYBACK_SPEED = "const_playback_speed";
+	String CUSTOM_TRAINS_HORN_SOUND = "horn_sound";
+	String CUSTOM_TRAINS_HORN_TIME = "horn_time";
+	String CUSTOM_TRAINS_HORN_VOLUME = "horn_volume";
+	String CUSTOM_TRAINS_HORN_PITCH = "horn_pitch";
 
 	String CUSTOM_SIGNS_TEXTURE_ID = "texture_id";
 	String CUSTOM_SIGNS_FLIP_TEXTURE = "flip_texture";

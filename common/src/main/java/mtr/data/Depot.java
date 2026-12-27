@@ -25,43 +25,13 @@ import java.util.stream.Collectors;
 public class Depot extends AreaBase implements IReducedSaveData {
 
 	public int clientPathGenerationSuccessfulSegments;
-	/**
-	 * How many platforms the server actually used for the last path generation. It is sent with the
-	 * result because the depot screen must not recompute that number from its own caches: a route the
-	 * client has not received yet would be counted as zero platforms, and a half-generated path would
-	 * then be displayed as "path created successfully".
-	 */
 	public int clientPathGenerationTotalSegments;
-	/** One of the PATH_REASON_* constants, sent with the last path generation result. */
 	public int clientPathGenerationReason;
-	/**
-	 * Name of the siding that produced the reported result, sent with it. With several sidings in one
-	 * depot the depot-wide result is the worst one, and without this the player cannot tell which siding
-	 * to look at. Empty when the generation succeeded or no siding was involved.
-	 */
 	public String clientPathGenerationSiding = "";
-
-	/** {@link #clientPathGenerationSuccessfulSegments} describes the result. */
 	public static final int PATH_REASON_SEGMENTS = 0;
-	/** No siding of this transport mode is inside the depot region, so nothing was generated at all. */
 	public static final int PATH_REASON_NO_SIDING = 1;
-	/** The generation could not run or threw; the server log holds the stack trace. */
 	public static final int PATH_REASON_NOT_GENERATED = 2;
-	/**
-	 * Result reported through the legacy {@code generatePathS2C} entry point, which only carries the
-	 * segment count. The client then falls back to the platform count it computes from its own caches,
-	 * exactly as every result did before this feature existed.
-	 */
 	public static final int PATH_REASON_LEGACY = 3;
-
-	/**
-	 * Bumped every time a path generation starts for this depot. Each generation remembers its own value
-	 * and only publishes its result while that value is still the current one: PathFinder never polls the
-	 * interrupt flag, so a restarted search runs to the end and would otherwise report a result computed
-	 * from the rails as they were before the restart.
-	 * <p>
-	 * Private, so it adds no API surface; volatile because the worker thread reads it.
-	 */
 	private volatile int pathGenerationId;
 
 	public long lastDeployedMillis;
@@ -308,8 +278,6 @@ public class Depot extends AreaBase implements IReducedSaveData {
 	}
 
 	public void generateMainRoute(MinecraftServer minecraftServer, Level world, DataCache dataCache, Map<BlockPos, Map<BlockPos, Rail>> rails, Set<Siding> sidings, Consumer<Thread> callback) {
-		// Signature deliberately left as it always was: addons compiled against the previous build keep
-		// resolving this method, and the staleness guard below lives entirely inside this class.
 		final int generationId = ++pathGenerationId;
 		final List<SavedRailBase> platformsInRoute = new ArrayList<>();
 
@@ -362,15 +330,10 @@ public class Depot extends AreaBase implements IReducedSaveData {
 					}
 				});
 
-				// A depot that owns no siding used to keep the Integer.MAX_VALUE sentinel above and ship it
-				// to the client, which compares it against its own segment count and prints "path created
-				// successfully" although nothing was generated. Report that case as its own reason instead.
 				final int reason = sidingsProcessed[0] == 0 ? PATH_REASON_NO_SIDING : PATH_REASON_SEGMENTS;
 				final int segments = reason == PATH_REASON_SEGMENTS ? successfulSegments[0] : 0;
 
 				if (generationId != pathGenerationId) {
-					// A newer generation for this depot is already running; its result is the one the player
-					// asked for, so this stale one must not reach the client.
 					System.out.println("Discarding superseded path generation" + (name.isEmpty() ? "" : " for " + name));
 					return;
 				}
@@ -389,11 +352,6 @@ public class Depot extends AreaBase implements IReducedSaveData {
 		thread.start();
 	}
 
-	/**
-	 * Explains a finished path generation in the server log. The depot screen can only name one leg, so on a
-	 * long route (or a depot with several sidings) the console is where the whole picture is written down:
-	 * the depot-level result plus one line per siding, because the depot-wide result is only the worst one.
-	 */
 	private void logPathGenerationResult(DataCache dataCache, List<SavedRailBase> platformsInRoute, int reason, int successfulSegments, int sidingsProcessed, List<String> sidingResults) {
 		final String depotName = name.isEmpty() ? "(unnamed depot)" : name;
 
@@ -404,7 +362,6 @@ public class Depot extends AreaBase implements IReducedSaveData {
 
 		System.out.println(String.format("Path generation for %s: %s", depotName, describeResult(dataCache, platformsInRoute, successfulSegments)));
 
-		// Only worth listing when there is more than one siding: with one siding the line above says it all.
 		if (sidingResults.size() > 1) {
 			sidingResults.forEach(sidingResult -> System.out.println("    " + sidingResult));
 		}
@@ -479,8 +436,6 @@ public class Depot extends AreaBase implements IReducedSaveData {
 	public int getMillisUntilDeploy(int offset, int currentTimeOffset) {
 		final long millis = (System.currentTimeMillis() + currentTimeOffset) % MILLISECONDS_PER_DAY;
 
-		// 单班次特殊处理：原逻辑的"发车窗口"覆盖整24小时，首次发车后lastDeployedMillis
-		// 始终落在窗口内，导致后续检查全部拒绝。改为按日历日判断是否当天已发车。
 		if (tempDepartures.size() == 1) {
 			final long thisDeparture = tempDepartures.get(0);
 			final long now = System.currentTimeMillis() + currentTimeOffset;

@@ -156,7 +156,9 @@ public class RenderRailwaySign<T extends BlockRailwaySign.TileEntityRailwaySign>
 				final String selectedExit = selectedExitsSorted.get(flipCustomText ? selectedExitsSorted.size() - i - 1 : i);
 				final float offset = (flipCustomText ? -1 : 1) * signSize * i - (flipCustomText ? signSize : 0);
 
-				RenderTrains.scheduleRender(ClientData.DATA_CACHE.getExitSignLetter(selectedExit.substring(0, 1), selectedExit.substring(1), backgroundColor).resourceLocation, true, RenderTrains.QueuedRenderLayer.LIGHT_TRANSLUCENT, (matricesNew, vertexConsumer) -> {
+				final String exitLetter = Station.getExitLetterPart(selectedExit);
+				final String exitNumber = Station.getExitNumberPart(selectedExit);
+				RenderTrains.scheduleRender(ClientData.DATA_CACHE.getExitSignLetter(exitLetter, exitNumber, backgroundColor).resourceLocation, true, RenderTrains.QueuedRenderLayer.LIGHT_TRANSLUCENT, (matricesNew, vertexConsumer) -> {
 					storedMatrixTransformations.transform(matricesNew);
 					matricesNew.translate(x + margin + (flipCustomText ? signSize : 0), y + margin, 0);
 					matricesNew.scale(Math.min(1, maxWidth / exitWidth), 1, 1);

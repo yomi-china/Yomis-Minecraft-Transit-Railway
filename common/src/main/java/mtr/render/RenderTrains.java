@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import mtr.MTRClient;
+import mtr.PerfDebug;
 import mtr.block.BlockNode;
 import mtr.block.BlockPlatform;
 import mtr.block.BlockSignalLightBase;
@@ -132,6 +133,7 @@ public class RenderTrains extends EntityRendererMapper<EntitySeat> implements IG
 	public static void render(EntitySeat entity, float tickDelta, PoseStack matrices, MultiBufferSource vertexConsumers) {
 		final Minecraft client = Minecraft.getInstance();
 		final boolean backupRendering = entity == null;
+		PerfDebug.onTrainCall(backupRendering);
 
 		if (!backupRendering && MTRClient.isPehkui()) {
 			return;
@@ -149,6 +151,7 @@ public class RenderTrains extends EntityRendererMapper<EntitySeat> implements IG
 		if (alreadyRendered || player == null || world == null) {
 			return;
 		}
+		final long perfStartNanos = PerfDebug.beginTrainRender();
 
 		if (!backupRendering) {
 			renderedUuid = entity.getUUID();
@@ -423,6 +426,7 @@ public class RenderTrains extends EntityRendererMapper<EntitySeat> implements IG
 		} finally {
 			TrainRendererBase.endRenderFrame();
 		}
+		PerfDebug.endTrainRender(perfStartNanos);
 	}
 
 	/**

@@ -1,6 +1,5 @@
 package mtr.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import mtr.client.AnteRailCompat;
 import mtr.client.IDrawing;
@@ -8,6 +7,7 @@ import mtr.mappings.ScreenMapper;
 import mtr.mappings.Text;
 import mtr.mappings.UtilitiesClient;
 import mtr.screen.RailDataEditorClient.RailInfo;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
@@ -199,11 +199,11 @@ public class RailDataEditorScreen extends ScreenMapper {
 		final float listY_T1 = (listY - initialCenterY) * scale + finalCenterY;
 		final float listX_T2 = (listX + listWidth - width / 2F) * scale + width / 2F;
 		final float listY_T2 = (listY + listHeight - initialCenterY) * scale + finalCenterY;
-		RenderSystem.enableScissor(
+		Gui.enableScissor(
 				(int) Math.floor(listX_T1),
 				(int) Math.floor(listY_T1),
-				(int) Math.ceil(listX_T2 - listX_T1),
-				(int) Math.ceil(listY_T2 - listY_T1)
+				(int) Math.ceil(listX_T2),
+				(int) Math.ceil(listY_T2)
 		);
 
 		fill(poseStack, listX, listY, listX + listWidth, listY + listHeight, 0xAA1C1C1C);
@@ -233,7 +233,7 @@ public class RailDataEditorScreen extends ScreenMapper {
 			fill(poseStack, listX + listWidth - 3, barY, listX + listWidth, barY + barHeight, 0xFFAAAAAA);
 		}
 
-		RenderSystem.disableScissor();
+		Gui.disableScissor();
 
 		font.draw(poseStack, Text.translatable(getHintKey()).getString(), panelX + 12, panelY + panelHeight - 12, 0xFF808080);
 

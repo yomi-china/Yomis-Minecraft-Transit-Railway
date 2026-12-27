@@ -11,6 +11,7 @@ import mtr.mappings.ForgeUtilities;
 import mtr.mappings.RegistryUtilities;
 import mtr.render.RenderDrivingOverlay;
 import mtr.render.RenderLift;
+import mtr.render.RenderShuntOverlay;
 import mtr.render.RenderTrains;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -72,7 +73,10 @@ public class MTRForge {
 			ForgeUtilities.registerEntityRenderer(EntityTypes.LiftType.SIZE_4_3_DOUBLE_SIDED.registryObject::get, RenderLift::new);
 			ForgeUtilities.registerEntityRenderer(EntityTypes.LiftType.SIZE_4_4.registryObject::get, RenderLift::new);
 			ForgeUtilities.registerEntityRenderer(EntityTypes.LiftType.SIZE_4_4_DOUBLE_SIDED.registryObject::get, RenderLift::new);
-			ForgeUtilities.renderGameOverlayAction((posestack) -> RenderDrivingOverlay.render((PoseStack) posestack));
+			ForgeUtilities.renderGameOverlayAction((posestack) -> {
+				RenderDrivingOverlay.render((PoseStack) posestack);
+				RenderShuntOverlay.render((PoseStack) posestack);
+			});
 			MinecraftForge.EVENT_BUS.register(ForgeUtilities.Events.class);
 			eventBus.register(ForgeUtilities.ClientsideEvents.class);
 		});

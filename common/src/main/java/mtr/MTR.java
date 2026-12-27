@@ -6,6 +6,7 @@ import mtr.data.Depot;
 import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.Station;
+import mtr.dispatch.TrainDispatchService;
 import mtr.mappings.BlockEntityMapper;
 import mtr.mappings.RegistryUtilities;
 import mtr.packet.IPacket;
@@ -459,9 +460,13 @@ public class MTR implements IPacket {
 		Registry.registerNetworkReceiver(PACKET_UPDATE_LIFT_PASSENGER_POSITION, PacketTrainDataGuiServer::receiveUpdateLiftPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_UPDATE_ENTITY_SEAT_POSITION, PacketTrainDataGuiServer::receiveUpdateEntitySeatPassengerPosition);
 		Registry.registerNetworkReceiver(PACKET_DRIVE_TRAIN, PacketTrainDataGuiServer::receiveDriveTrainC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_HORN, PacketTrainDataGuiServer::receiveTrainHornC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_HOLD, PacketTrainDataGuiServer::receiveTrainHoldC2S);
+		Registry.registerNetworkReceiver(PACKET_TRAIN_DISPATCH, PacketTrainDataGuiServer::receiveTrainDispatchC2S);
+		Registry.registerNetworkReceiver(PACKET_SHUNT_ACTION, PacketTrainDataGuiServer::receiveShuntActionC2S);
+		Registry.registerNetworkReceiver(PACKET_SHUNT_SELECT, PacketTrainDataGuiServer::receiveShuntSelectC2S);
 		Registry.registerNetworkReceiver(PACKET_PRESS_LIFT_BUTTON, PacketTrainDataGuiServer::receivePressLiftButtonC2S);
 		Registry.registerNetworkReceiver(PACKET_SERVER_AUDIO_REQUEST, PacketTrainDataGuiServer::receiveServerAudioRequestC2S);
-		// Web dashboard sign-in: the client asks, the server decides and replies with a one-time token.
 		Registry.registerNetworkReceiver(PACKET_WEB_DASHBOARD_LOGIN_REQUEST, (minecraftServer, player, packet) -> PacketWebDashboardServer.receiveLoginRequest(player));
 
 		Registry.registerTickEvent(minecraftServer -> {
@@ -471,6 +476,7 @@ public class MTR implements IPacket {
 					railwayData.simulateTrains();
 				}
 			});
+			TrainDispatchService.tick(minecraftServer);
 
 			gameTick++;
 
@@ -481,24 +487,20 @@ public class MTR implements IPacket {
 		});
 		Registry.registerPlayerJoinEvent(player -> {
 			PacketTrainDataGuiServer.versionCheckS2C(player);
-			// Keeps the recorded name on an existing web permission entry current, so `list` stays
-			// readable for players who were granted access before they ever connected.
 			WebDashboardPermissions.refreshName(player);
 			final RailwayData railwayData = RailwayData.getInstance(player.getLevel());
 			if (railwayData != null) {
 				railwayData.onPlayerJoin(player);
 			}
+			TrainDispatchService.sendSnapshotTo(player);
 		});
+		Registry.registerServerStoppingEvent(minecraftServer -> TrainDispatchService.reset());
 		Registry.registerPlayerQuitEvent(player -> {
 			final RailwayData railwayData = RailwayData.getInstance(player.getLevel());
 			if (railwayData != null) {
 				railwayData.disconnectPlayer(player);
 			}
-			// Drops any unused sign-in token, but keeps browser sessions: a session belongs to a browser
-			// and is not tied to the game being open. Access revocation is what ends sessions.
 			WebDashboardTokenStore.revokeLoginToken(player.getUUID());
-			// The API tunnel rides on this player's connection; once it is gone there is nothing to
-			// carry a response, so release the loopback sockets immediately.
 			if (!Keys.LIFTS_ONLY) {
 				WebDashboardTunnelServer.onPlayerQuit(player.getUUID());
 			}
@@ -518,30 +520,17 @@ public class MTR implements IPacket {
 				Webserver.getRoutes = railwayData -> railwayData == null ? new HashSet<>() : railwayData.routes;
 				Webserver.getDataCache = railwayData -> railwayData == null ? null : railwayData.dataCache;
 				Webserver.start(minecraftServer.getServerDirectory().toPath().resolve("config").resolve("mtr_webserver_port.txt"));
-				// A separate service on its own port; see WebDashboardServer for why it does not reuse
-				// Webserver. Starting it here covers dedicated servers and single player alike, since
-				// the integrated server fires the same event. The client also tries, so that a world
-				// loaded in a way this event does not cover still gets a dashboard.
 				WebDashboardServer.loadSettingsAndStart(minecraftServer.getServerDirectory().toPath().resolve("config"));
-				// Everything that reads RailwayData has to run on the game thread, and the HTTP layer only
-				// holds a session, so it needs the server to reach the tick loop. This also backs the
-				// op-level permission fallback, which can only be evaluated for an online player.
 				WebDashboardRuntime.setServer(minecraftServer);
 			});
 			Registry.registerServerStoppingEvent(minecraftServer -> {
-				// Cleared first, so anything still running cannot reach a stale player list or a half-torn-down
-				// world.
 				WebDashboardRuntime.setServer(null);
-				// The tunnel talks to the dashboard over loopback; close it before the Jetty it targets.
 				WebDashboardTunnelServer.stop();
 				Webserver.stop();
 				WebDashboardServer.stop();
 			});
 		}
 
-		// Registered through Architectury rather than the loaders' own command events, so the same line
-		// covers Fabric and Forge. Separate from registerDebugCommand because that one is wired at each
-		// loader's entry point.
 		RegistryUtilities.registerCommand(WebDashboardCommands::register);
 	}
 

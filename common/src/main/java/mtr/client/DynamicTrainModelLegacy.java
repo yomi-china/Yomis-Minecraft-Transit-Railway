@@ -26,22 +26,24 @@ public class DynamicTrainModelLegacy extends ModelSimpleTrainBase<DynamicTrainMo
 	public DynamicTrainModelLegacy(JsonObject model, JsonObject properties, DoorAnimationType doorAnimationType) {
 		super(doorAnimationType, false);
 
+		final JsonObject resolvedModel = BbModelCompat.normalize(model, properties);
+
 		try {
-			final JsonObject resolution = model.getAsJsonObject("resolution");
+			final JsonObject resolution = resolvedModel.getAsJsonObject("resolution");
 			final int textureWidth = resolution.get("width").getAsInt();
 			final int textureHeight = resolution.get("height").getAsInt();
 
 			final ModelDataWrapper modelDataWrapper = new ModelDataWrapper(this, textureWidth, textureHeight);
 
 			final Map<String, ModelMapper> elementsByKey = new HashMap<>();
-			model.getAsJsonArray("elements").forEach(element -> elementsByKey.put(element.getAsJsonObject().get("uuid").getAsString(), new ModelMapper(modelDataWrapper)));
+			resolvedModel.getAsJsonArray("elements").forEach(element -> elementsByKey.put(element.getAsJsonObject().get("uuid").getAsString(), new ModelMapper(modelDataWrapper)));
 
-			model.getAsJsonArray("outliner").forEach(element -> {
+			resolvedModel.getAsJsonArray("outliner").forEach(element -> {
 				final JsonObject elementObject = element.getAsJsonObject();
 				parts.put(elementObject.get("name").getAsString(), addChildren(elementObject, elementsByKey, modelDataWrapper));
 			});
 
-			model.getAsJsonArray("elements").forEach(element -> {
+			resolvedModel.getAsJsonArray("elements").forEach(element -> {
 				final JsonObject elementObject = element.getAsJsonObject();
 				final ModelMapper child = elementsByKey.get(elementObject.get("uuid").getAsString());
 
@@ -62,7 +64,7 @@ public class DynamicTrainModelLegacy extends ModelSimpleTrainBase<DynamicTrainMo
 				getArrayFromValue(posTo, elementObject, "to", JsonElement::getAsDouble);
 
 				final double inflate = elementObject.has("inflate") ? elementObject.get("inflate").getAsDouble() : 0;
-				final boolean mirror = elementObject.has("shade") && !elementObject.get("shade").getAsBoolean();
+				final boolean mirror = BbModelCompat.isMirrored(elementObject);
 
 				child.texOffs(uvOffset[0], uvOffset[1]).addBox(
 						origin[0].floatValue() - posTo[0].floatValue(), origin[1].floatValue() - posTo[1].floatValue(), posFrom[2].floatValue() - origin[2].floatValue(),

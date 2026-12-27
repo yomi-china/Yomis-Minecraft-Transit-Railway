@@ -4,6 +4,7 @@ import io.netty.buffer.Unpooled;
 import mtr.packet.IPacket;
 import mtr.path.PathData;
 import mtr.path.PathFinder;
+import mtr.shunt.ShuntManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -21,6 +22,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 	private Level world;
 	private Depot depot;
+	private Map<BlockPos, Map<BlockPos, Rail>> rails;
 	private String trainId;
 	private String baseTrainType;
 	private int trainCars;
@@ -28,24 +30,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private int maxTrains;
 	private boolean isManual;
 	private int maxManualSpeed;
+	private boolean shuntMode;
+	private boolean shuntIgnoreOneWay;
 	private boolean enablePredictiveBraking;
 	private boolean enableDelayedAcceleration;
+	private int maxVehicleSpeed;
 	private int repeatIndex1;
 	private int repeatIndex2;
 	private float accelerationConstant;
-	/**
-	 * The braking rate for trains leaving this siding, kept apart from {@link #accelerationConstant}.
-	 * <p>
-	 * It is never allowed to fall out of the acceleration range, and whenever a save or a packet written
-	 * before the two rates were separated is read, it is set to {@link #accelerationConstant}. That keeps
-	 * every old world, and every addon that only speaks the old one-value API, running exactly as before.
-	 */
 	private float decelerationConstant;
-	/**
-	 * Set when something the pre-simulated arrival times depend on changed, so the next server tick rebuilds
-	 * them once. A flag rather than an immediate rebuild because a single edit touches several of those
-	 * settings, and because the client has no use for the rebuild at all.
-	 */
 	private boolean timeSegmentsDirty;
 
 	public final float railLength;
@@ -62,6 +55,8 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private static final String KEY_MAX_TRAINS = "max_trains";
 	private static final String KEY_IS_MANUAL = "is_manual";
 	private static final String KEY_MAX_MANUAL_SPEED = "max_manual_speed";
+	private static final String KEY_SHUNT_MODE = "shunt_mode";
+	private static final String KEY_SHUNT_IGNORE_ONE_WAY = "shunt_ignore_one_way";
 	private static final String KEY_PATH = "path";
 	private static final String KEY_REPEAT_INDEX_1 = "repeat_index_1";
 	private static final String KEY_REPEAT_INDEX_2 = "repeat_index_2";
@@ -70,6 +65,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	private static final String KEY_DECELERATION_CONSTANT = "deceleration_constant";
 	private static final String KEY_ENABLE_PREDICTIVE_BRAKING = "enable_predictive_braking";
 	private static final String KEY_ENABLE_DELAYED_ACCELERATION = "enable_delayed_acceleration";
+	private static final String KEY_MAX_VEHICLE_SPEED = "max_vehicle_speed";
 	private static final String KEY_ADC_TIME = "adc_time";
 
 	public Siding(long id, TransportMode transportMode, BlockPos pos1, BlockPos pos2, float railLength) {
@@ -103,15 +99,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		maxTrains = messagePackHelper.getInt(KEY_MAX_TRAINS);
 		isManual = messagePackHelper.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = messagePackHelper.getInt(KEY_MAX_MANUAL_SPEED);
+		shuntMode = messagePackHelper.getBoolean(KEY_SHUNT_MODE, false);
+		shuntIgnoreOneWay = messagePackHelper.getBoolean(KEY_SHUNT_IGNORE_ONE_WAY, false);
 		enablePredictiveBraking = messagePackHelper.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = messagePackHelper.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
+		maxVehicleSpeed = clampMaxVehicleSpeed(messagePackHelper.getInt(KEY_MAX_VEHICLE_SPEED, 0));
 		repeatIndex1 = messagePackHelper.getInt(KEY_REPEAT_INDEX_1);
 		repeatIndex2 = messagePackHelper.getInt(KEY_REPEAT_INDEX_2);
 		final float tempAccelerationConstant = RailwayData.round(messagePackHelper.getFloat(KEY_ACCELERATION_CONSTANT, Train.ACCELERATION_DEFAULT), Train.ACCELERATION_DECIMAL_PLACES);
 		accelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : tempAccelerationConstant < Train.MIN_ACCELERATION ? Train.ACCELERATION_DEFAULT : tempAccelerationConstant;
-		// Worlds saved before the two rates were separated have no deceleration key at all. Reading the
-		// acceleration value as its default turns every one of them into "same rate both ways", which is
-		// exactly what they were running before this feature existed.
 		final float tempDecelerationConstant = RailwayData.round(messagePackHelper.getFloat(KEY_DECELERATION_CONSTANT, accelerationConstant), Train.ACCELERATION_DECIMAL_PLACES);
 		decelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : tempDecelerationConstant < Train.MIN_ACCELERATION ? accelerationConstant : tempDecelerationConstant;
 
@@ -123,7 +119,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		for (final TrainServer train : trains) {
 			train.enablePredictiveBraking = enablePredictiveBraking;
 			train.enableDelayedAcceleration = enableDelayedAcceleration;
+			train.maxVehicleSpeed = maxVehicleSpeed;
 		}
+		trains.removeIf(TrainServer::isShunting);
 		generateDistances();
 	}
 
@@ -137,8 +135,11 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		maxTrains = compoundTag.getInt(KEY_MAX_TRAINS);
 		isManual = compoundTag.getBoolean(KEY_IS_MANUAL);
 		maxManualSpeed = compoundTag.getInt(KEY_MAX_MANUAL_SPEED);
+		shuntMode = compoundTag.getBoolean(KEY_SHUNT_MODE);
+		shuntIgnoreOneWay = compoundTag.getBoolean(KEY_SHUNT_IGNORE_ONE_WAY);
 		enablePredictiveBraking = compoundTag.getBoolean(KEY_ENABLE_PREDICTIVE_BRAKING);
 		enableDelayedAcceleration = compoundTag.getBoolean(KEY_ENABLE_DELAYED_ACCELERATION);
+		maxVehicleSpeed = clampMaxVehicleSpeed(compoundTag.getInt(KEY_MAX_VEHICLE_SPEED));
 		repeatIndex1 = compoundTag.getInt(KEY_REPEAT_INDEX_1);
 		repeatIndex2 = compoundTag.getInt(KEY_REPEAT_INDEX_2);
 		accelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : Train.ACCELERATION_DEFAULT;
@@ -157,6 +158,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		for (final TrainServer train : trains) {
 			train.enablePredictiveBraking = enablePredictiveBraking;
 			train.enableDelayedAcceleration = enableDelayedAcceleration;
+			train.maxVehicleSpeed = maxVehicleSpeed;
 		}
 		generateDistances();
 	}
@@ -175,6 +177,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		final float tempDecelerationConstant = RailwayData.round(packet.readFloat(), Train.ACCELERATION_DECIMAL_PLACES);
 		decelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : tempDecelerationConstant < Train.MIN_ACCELERATION ? accelerationConstant : tempDecelerationConstant;
 		enableDelayedAcceleration = packet.readBoolean();
+		maxVehicleSpeed = clampMaxVehicleSpeed(packet.readInt());
+		shuntMode = packet.readBoolean();
+		shuntIgnoreOneWay = packet.readBoolean();
 	}
 
 	@Override
@@ -200,14 +205,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		messagePacker.packString(KEY_REPEAT_INDEX_2).packInt(repeatIndex2);
 		messagePacker.packString(KEY_ACCELERATION_CONSTANT).packFloat(accelerationConstant);
 		messagePacker.packString(KEY_DECELERATION_CONSTANT).packFloat(decelerationConstant);
+		messagePacker.packString(KEY_MAX_VEHICLE_SPEED).packInt(maxVehicleSpeed);
+		messagePacker.packString(KEY_SHUNT_MODE).packBoolean(shuntMode);
+		messagePacker.packString(KEY_SHUNT_IGNORE_ONE_WAY).packBoolean(shuntIgnoreOneWay);
 		RailwayData.writeMessagePackDataset(messagePacker, path, KEY_PATH);
 	}
 
 	@Override
 	public int messagePackLength() {
-		// One more map entry than before: the deceleration key. The count has to be exact, because it becomes
-		// the map header of the save file and of the reduced hash.
-		return super.messagePackLength() + 15;
+		return super.messagePackLength() + 18;
 	}
 
 	@Override
@@ -229,6 +235,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		packet.writeFloat(accelerationConstant);
 		packet.writeFloat(decelerationConstant);
 		packet.writeBoolean(enableDelayedAcceleration);
+		packet.writeInt(maxVehicleSpeed);
+		packet.writeBoolean(shuntMode);
+		packet.writeBoolean(shuntIgnoreOneWay);
 	}
 
 	@Override
@@ -260,9 +269,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 				if (packet.isReadable()) {
 					enableDelayedAcceleration = packet.readBoolean();
 				}
-				// Appended after everything the previous build wrote. A payload from an older writer simply
-				// runs out here, and the braking rate then follows the acceleration rate, which is the one
-				// value that writer knew about.
 				if (packet.isReadable()) {
 					final float newDecelerationConstant = RailwayData.round(packet.readFloat(), Train.ACCELERATION_DECIMAL_PLACES);
 					decelerationConstant = transportMode.continuousMovement ? Train.MAX_ACCELERATION : newDecelerationConstant < Train.MIN_ACCELERATION ? accelerationConstant : newDecelerationConstant;
@@ -276,6 +282,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			case KEY_ADC_TIME:
 				adcTime = packet.readInt();
 				adcTime = transportMode.continuousMovement ? 0 : adcTime;
+				break;
+			case KEY_MAX_VEHICLE_SPEED:
+				applyMaxVehicleSpeed(clampMaxVehicleSpeed(packet.readInt()));
+				break;
+			case KEY_SHUNT_MODE:
+				shuntMode = packet.readBoolean();
+				break;
+			case KEY_SHUNT_IGNORE_ONE_WAY:
+				shuntIgnoreOneWay = packet.readBoolean();
 				break;
 			default:
 				super.update(key, packet);
@@ -294,13 +309,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		setTrainDetails(customId, trainType, false);
 	}
 
-	/**
-	 * Sets this siding's driving parameters, with a separate braking rate.
-	 * <p>
-	 * See {@link #setUnlimitedTrains(boolean, int, boolean, int, boolean, float, int, boolean, Consumer)} for
-	 * the compatibility rules; the two shorter overloads below exist only so that code written against MTR,
-	 * which knows of a single "acceleration" value, still resolves and still behaves the same way.
-	 */
 	public void setUnlimitedTrains(boolean unlimitedTrains, int maxTrains, boolean isManual, int maxManualSpeed, boolean enablePredictiveBraking, float accelerationConstant, float decelerationConstant, int newDwellTime, boolean clearTrains, Consumer<FriendlyByteBuf> sendPacket) {
 		final float oldAccelerationConstant = this.accelerationConstant;
 		final float oldDecelerationConstant = this.decelerationConstant;
@@ -339,19 +347,10 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		}
 	}
 
-	/**
-	 * The signature shipped by MTR. Kept verbatim so that an addon compiled against MTR still finds it, and
-	 * kept functional - it writes both rates as the single value it was given, which is precisely the
-	 * behaviour that addon was written against.
-	 */
 	public void setUnlimitedTrains(boolean unlimitedTrains, int maxTrains, boolean isManual, int maxManualSpeed, boolean enablePredictiveBraking, float accelerationConstant, int newDwellTime, boolean clearTrains, Consumer<FriendlyByteBuf> sendPacket) {
 		setUnlimitedTrains(unlimitedTrains, maxTrains, isManual, maxManualSpeed, enablePredictiveBraking, accelerationConstant, accelerationConstant, newDwellTime, clearTrains, sendPacket);
 	}
 
-	/**
-	 * The pre-predictive-braking signature shipped by MTR. Kept verbatim; the predictive braking setting is
-	 * preserved rather than dropped.
-	 */
 	public void setUnlimitedTrains(boolean unlimitedTrains, int maxTrains, boolean isManual, int maxManualSpeed, float accelerationConstant, int newDwellTime, boolean clearTrains, Consumer<FriendlyByteBuf> sendPacket) {
 		setUnlimitedTrains(unlimitedTrains, maxTrains, isManual, maxManualSpeed, enablePredictiveBraking, accelerationConstant, accelerationConstant, newDwellTime, clearTrains, sendPacket);
 	}
@@ -360,18 +359,10 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		return trainId;
 	}
 
-	/**
-	 * @return the vehicle model's type string, e.g. {@code train_24_2}. Used by the web dashboard; the
-	 *         in-game screens reach the same value through the path generation code instead.
-	 */
 	public String getBaseTrainType() {
 		return baseTrainType;
 	}
 
-	/**
-	 * @return how many cars fit on this siding, derived from the rail length and the model's spacing.
-	 *         0 until a train type has been resolved, which happens on path generation.
-	 */
 	public int getTrainCars() {
 		return trainCars;
 	}
@@ -380,10 +371,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		return accelerationConstant;
 	}
 
-	/**
-	 * @return the rate trains leaving this siding slow down at, in blocks per tick squared. Equal to
-	 *         {@link #getAccelerationConstant()} whenever the two were never set apart.
-	 */
 	public float getDecelerationConstant() {
 		return decelerationConstant;
 	}
@@ -391,6 +378,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 	public void setSidingData(Level world, Depot depot, Map<BlockPos, Map<BlockPos, Rail>> rails) {
 		this.world = world;
 		this.depot = depot;
+		this.rails = rails;
 
 		if (depot == null) {
 			trains.clear();
@@ -530,22 +518,46 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 		int trainsAtDepot = 0;
 		boolean spawnTrain = true;
+		boolean hasShuntTrain = false;
 
 		final Set<Long> railProgressSet = new HashSet<>();
 		final Set<TrainServer> trainsToRemove = new HashSet<>();
-		boolean delayedAccelerationChanged = false;
+		boolean drivingSettingsChanged = false;
 		for (final TrainServer train : trains) {
 			if (train.enableDelayedAcceleration != enableDelayedAcceleration) {
 				train.enableDelayedAcceleration = enableDelayedAcceleration;
-				delayedAccelerationChanged = true;
+				drivingSettingsChanged = true;
 			}
 
-			if (train.isCurrentlyManual() && railwayDataDriveTrainModule.drive(train)) {
+			if (train.enablePredictiveBraking != enablePredictiveBraking) {
+				train.enablePredictiveBraking = enablePredictiveBraking;
+				drivingSettingsChanged = true;
+			}
+
+			if (train.maxVehicleSpeed != maxVehicleSpeed) {
+				train.maxVehicleSpeed = maxVehicleSpeed;
+				drivingSettingsChanged = true;
+			}
+
+			if (!train.isDispatchControlling() && train.isCurrentlyManual() && railwayDataDriveTrainModule.drive(train)) {
 				trainsToSync.add(train);
+			}
+
+			final boolean shunting = train.isShunting();
+			if (!train.isDispatchControlling()) {
+				ShuntManager.tickTrain(world, train, rails, trainsToSync, shuntIgnoreOneWay);
+			}
+			if (train.isShuntRemoveRequested()) {
+				trainsToRemove.add(train);
 			}
 
 			if (train.simulateTrain(world, 1, depot, dataCache, trainPositions, trainsInPlayerRange, schedulesForPlatform, trainDelays)) {
 				trainsToSync.add(train);
+			}
+
+			if (shunting) {
+				hasShuntTrain = true;
+				continue;
 			}
 
 			if (train.closeToDepot(train.spacing * trainCars)) {
@@ -570,10 +582,11 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			}
 		}
 
-		if (trainCars > 0 && (trains.isEmpty() || spawnTrain && (unlimitedTrains || trains.size() <= maxTrains))) {
+		if (trainCars > 0 && (trains.isEmpty() || !hasShuntTrain && spawnTrain && (unlimitedTrains || trains.size() <= maxTrains))) {
 			final TrainServer train = new TrainServer(unlimitedTrains || maxTrains > 0 ? new Random().nextLong() : id, id, railLength, trainId, baseTrainType, trainCars, path, distances, repeatIndex1, repeatIndex2, accelerationConstant, decelerationConstant, timeSegments, isManual, maxManualSpeed, dwellTime);
 			train.enablePredictiveBraking = enablePredictiveBraking;
 			train.enableDelayedAcceleration = enableDelayedAcceleration;
+			train.maxVehicleSpeed = maxVehicleSpeed;
 			trains.add(train);
 		}
 
@@ -581,7 +594,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			trainsToRemove.forEach(trains::remove);
 		}
 
-		if (delayedAccelerationChanged) {
+		if (drivingSettingsChanged) {
 			trainsToSync.addAll(trains);
 		}
 	}
@@ -596,6 +609,38 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 	public boolean getIsManual() {
 		return isManual;
+	}
+
+	public boolean getShuntMode() {
+		return shuntMode;
+	}
+
+	public void setShuntMode(boolean shuntMode, Consumer<FriendlyByteBuf> sendPacket) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(id);
+		packet.writeUtf(transportMode.toString());
+		packet.writeUtf(KEY_SHUNT_MODE);
+		packet.writeBoolean(shuntMode);
+		if (sendPacket != null) {
+			sendPacket.accept(packet);
+		}
+		this.shuntMode = shuntMode;
+	}
+
+	public boolean getShuntIgnoreOneWay() {
+		return shuntIgnoreOneWay;
+	}
+
+	public void setShuntIgnoreOneWay(boolean shuntIgnoreOneWay, Consumer<FriendlyByteBuf> sendPacket) {
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(id);
+		packet.writeUtf(transportMode.toString());
+		packet.writeUtf(KEY_SHUNT_IGNORE_ONE_WAY);
+		packet.writeBoolean(shuntIgnoreOneWay);
+		if (sendPacket != null) {
+			sendPacket.accept(packet);
+		}
+		this.shuntIgnoreOneWay = shuntIgnoreOneWay;
 	}
 
 	public int getMaxManualSpeed() {
@@ -624,12 +669,52 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		}
 	}
 
+	public int getMaxVehicleSpeed() {
+		return maxVehicleSpeed;
+	}
+
+	public void setMaxVehicleSpeed(int maxVehicleSpeed, Consumer<FriendlyByteBuf> sendPacket) {
+		final int tempMaxVehicleSpeed = clampMaxVehicleSpeed(maxVehicleSpeed);
+		final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+		packet.writeLong(id);
+		packet.writeUtf(transportMode.toString());
+		packet.writeUtf(KEY_MAX_VEHICLE_SPEED);
+		packet.writeInt(tempMaxVehicleSpeed);
+		if (sendPacket != null) {
+			sendPacket.accept(packet);
+		}
+		applyMaxVehicleSpeed(tempMaxVehicleSpeed);
+	}
+
+	private void applyMaxVehicleSpeed(int maxVehicleSpeed) {
+		if (this.maxVehicleSpeed != maxVehicleSpeed) {
+			this.maxVehicleSpeed = maxVehicleSpeed;
+			timeSegmentsDirty = true;
+		}
+	}
+
+	private static int clampMaxVehicleSpeed(int maxVehicleSpeed) {
+		return Math.max(0, Math.min(Train.MAX_VEHICLE_SPEED, maxVehicleSpeed));
+	}
+
+	private float getMaxVehicleSpeedBlocksPerTick() {
+		return maxVehicleSpeed > 0 ? Train.convertToBlocksPerTick(maxVehicleSpeed) : 0;
+	}
+
+	private static float limitRailSpeedToVehicle(float railSpeed, float vehicleSpeedLimit) {
+		return vehicleSpeedLimit > 0 && vehicleSpeedLimit < railSpeed ? vehicleSpeedLimit : railSpeed;
+	}
+
 	public boolean getUnlimitedTrains() {
 		return unlimitedTrains;
 	}
 
 	public void clearTrains() {
 		trains.clear();
+	}
+
+	public Set<TrainServer> getTrains() {
+		return Collections.unmodifiableSet(trains);
 	}
 
 	private void setTrainDetails() {
@@ -669,20 +754,10 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		final TrainServer defaultTrain = new TrainServer(id, id, railLength, trainId, baseTrainType, trainCars, path, distances, repeatIndex1, repeatIndex2, accelerationConstant, decelerationConstant, timeSegments, isManual, maxManualSpeed, dwellTime);
 		defaultTrain.enablePredictiveBraking = enablePredictiveBraking;
 		defaultTrain.enableDelayedAcceleration = enableDelayedAcceleration;
+		defaultTrain.maxVehicleSpeed = maxVehicleSpeed;
 		trains.add(defaultTrain);
 	}
 
-	/**
-	 * Rebuilds the pre-simulated segments that the platform arrival times are read from.
-	 * <p>
-	 * Those segments are generated from the driving rates and from the two braking features, so a change to
-	 * any of them has to rebuild them; otherwise every countdown would keep being computed with the rates
-	 * from the last time the depot path happened to be generated, and the change the player just made would
-	 * appear to have no effect on the predictions at all.
-	 * <p>
-	 * Only done on the server, and only from {@link #simulateTrain}, because the client has no arrival times
-	 * to predict and because a single edit touches several of the settings this depends on.
-	 */
 	private void regenerateTimeSegments() {
 		if (!path.isEmpty()) {
 			generateTimeSegments(path, timeSegments, platformTimes);
@@ -728,6 +803,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		float timeOld = 0;
 		long savedRailBaseIdOld = 0;
 		double distanceSum2 = 0;
+		final float vehicleSpeedLimit = getMaxVehicleSpeedBlocksPerTick();
 		for (int i = 0; i < path.size(); i++) {
 			if (railProgress >= nextStoppingDistance) {
 				if (stoppingDistances.isEmpty()) {
@@ -739,14 +815,15 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 			final PathData pathData = path.get(i);
 			final float currentRailSpeed = pathData.rail.railType.canAccelerate ? pathData.rail.railType.maxBlocksPerTick : Math.max(speed, RailType.getDefaultMaxBlocksPerTick(transportMode));
+			final float currentSpeedLimit = limitRailSpeedToVehicle(currentRailSpeed, vehicleSpeedLimit);
 			distanceSum2 += pathData.rail.getLength();
 
 			while (railProgress < distanceSum2) {
 				float railSpeed;
 				if (enablePredictiveBraking && !transportMode.continuousMovement) {
-					railSpeed = getPredictiveBrakingSpeedInPreSim(path, i, railProgress, distanceSum2, speed, currentRailSpeed, decelerationConstant);
+					railSpeed = getPredictiveBrakingSpeedInPreSim(path, i, railProgress, distanceSum2, speed, currentSpeedLimit, decelerationConstant, vehicleSpeedLimit);
 				} else {
-					railSpeed = currentRailSpeed;
+					railSpeed = currentSpeedLimit;
 				}
 				if (enableDelayedAcceleration && !transportMode.continuousMovement) {
 					final float tailRailSpeed = getDelayedAccelerationSpeedInPreSim(path, segmentEnds, railProgress - (double) trainCars * spacing, i);
@@ -754,13 +831,9 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 						railSpeed = tailRailSpeed;
 					}
 				}
-				// The stopping-distance check is a *braking* question, so it is asked of the braking rate. With
-				// a deceleration below the acceleration, the train has to start slowing down further out, and
-				// this is the only place the predicted arrival times learn that.
+				railSpeed = limitRailSpeedToVehicle(railSpeed, vehicleSpeedLimit);
 				final int speedChange;
 				if (speed > railSpeed || nextStoppingDistance - railProgress + 1 < 0.5 * speed * speed / decelerationConstant) {
-					// The floor keeps the speed strictly positive so that later segments can divide by it,
-					// and it is the braking rate itself, exactly as it was when the two rates were one value.
 					speed = Math.max(speed - decelerationConstant, decelerationConstant);
 					speedChange = -1;
 				} else if (speed < railSpeed) {
@@ -785,13 +858,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 
 			time += (pathData.dwellTime + pathData.adcTime) * 5;
 
-			// The train came to a stand at a platform here, so it leaves the stop like any other departure:
-			// TrainServer.startUp() puts the speed back to ACCELERATION_DEFAULT. Keeping the residual braking
-			// speed instead made every following inter-station run faster in this pre-simulation than in the
-			// live simulation, which is what made the platform countdowns run early - and the error grew with
-			// every stop of the route, because the leftover speed was carried on to the next leg.
-			// The stop has to be recognised exactly like the one that marks the time segment above, otherwise
-			// a segment the train merely rolls through would be treated as a departure.
 			if (pathData.dwellTime > 0 && railProgress == distanceSum2 && nextStoppingDistance == distanceSum2) {
 				speed = Train.ACCELERATION_DEFAULT;
 			}
@@ -815,7 +881,7 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		}
 	}
 
-	private static float getPredictiveBrakingSpeedInPreSim(List<PathData> path, int currentIndex, double railProgress, double currentSegmentEnd, float currentSpeed, float currentRailSpeed, float decelerationConstant) {
+	private static float getPredictiveBrakingSpeedInPreSim(List<PathData> path, int currentIndex, double railProgress, double currentSegmentEnd, float currentSpeed, float currentRailSpeed, float decelerationConstant, float vehicleSpeedLimit) {
 		double cumulativeDistance = currentSegmentEnd - railProgress;
 
 		float effectiveSpeed = currentRailSpeed;
@@ -826,9 +892,8 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			final RailType rt = pd.rail.railType;
 
 			if (rt.canAccelerate) {
-				final float segSpeed = rt.maxBlocksPerTick;
+				final float segSpeed = limitRailSpeedToVehicle(rt.maxBlocksPerTick, vehicleSpeedLimit);
 				if (segSpeed < currentSpeed) {
-					// Exact braking distance: decelerate from current speed to target segment speed
 					final double requiredBrakingDist = 0.5 * (currentSpeed * currentSpeed - segSpeed * segSpeed) / decelerationConstant;
 					if (cumulativeDistance <= requiredBrakingDist) {
 						effectiveSpeed = Math.min(effectiveSpeed, segSpeed);
@@ -878,11 +943,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 		private final float startTime;
 		private final int speedChange;
 		private final float accelerationConstant;
-		/**
-		 * The braking rate of the segment. Only used when {@link #speedChange} is negative; keeping both rates
-		 * on the segment means the predicted arrival time of a stop is computed with the same physics the
-		 * train will actually use, instead of assuming the two rates are equal.
-		 */
 		private final float decelerationConstant;
 
 		private TimeSegment(double startRailProgress, float startSpeed, float startTime, int speedChange, float accelerationConstant) {
@@ -905,9 +965,6 @@ public class Siding extends SavedRailBase implements IPacket, IReducedSaveData {
 			if (speedChange == 0) {
 				return startTime + distance / startSpeed;
 			} else {
-				// A braking segment spends the braking rate, a powering segment the acceleration rate. Using
-				// one rate for both is what made the predicted arrival time drift away from the real one as
-				// soon as the two were set apart.
 				final float acceleration = speedChange * (speedChange > 0 ? accelerationConstant : decelerationConstant);
 				return startTime + (distance == 0 ? 0 : (Math.sqrt(2 * acceleration * distance + startSpeed * startSpeed) - startSpeed) / acceleration);
 			}

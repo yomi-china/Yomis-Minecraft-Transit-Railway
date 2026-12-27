@@ -1,6 +1,8 @@
 package mtr.webdashboard.servlet;
 
 import mtr.data.TransportMode;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardRuntime;
 import mtr.webdashboard.WebDashboardSession;
 import mtr.webdashboard.WebDashboardTrackService;
@@ -65,7 +67,7 @@ public class TracksServletHandler extends HttpServlet {
 			asyncContext = request.startAsync();
 		} catch (Exception e) {
 			BUILD_IN_PROGRESS.set(false);
-			System.out.println("[MTR-WebDashboard] Could not start an async context for " + PATH + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "could not start an async context for " + PATH, e);
 			WebDashboardServletHandler.sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "async_unavailable");
 			return;
 		}
@@ -108,15 +110,17 @@ public class TracksServletHandler extends HttpServlet {
 						WebDashboardServletHandler.completeWith(asyncContext, result.status(), result.body());
 					}
 				} catch (Throwable t) {
-					System.out.println("[MTR-WebDashboard] Failed to build the track response for " + query.dimension() + ": " + t);
-					WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "build_failed");
+					WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+							"failed to build the track response for " + query.dimension(), t);
+					WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+							"build_failed", "the track geometry could not be built");
 				} finally {
 					BUILD_IN_PROGRESS.set(false);
 				}
 			});
 		} catch (Exception e) {
 			BUILD_IN_PROGRESS.set(false);
-			System.out.println("[MTR-WebDashboard] Could not schedule the track build on the game thread: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.NO_SERVER, "could not schedule the track build on the game thread", e);
 			WebDashboardServletHandler.completeWithError(asyncContext, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server_stopping");
 		}
 	}

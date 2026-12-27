@@ -21,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraftforge.client.event.EntityRenderersEvent;
-import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -114,10 +114,6 @@ public class ForgeUtilities {
 			}
 		}
 
-		@SubscribeEvent
-		public static void onRenderGameOverlayEvent(RenderGuiOverlayEvent.Post event) {
-			renderGameOverlayAction.accept(event.getPoseStack());
-		}
 	}
 
 	public static class ClientsideEvents {
@@ -125,6 +121,11 @@ public class ForgeUtilities {
 		@SubscribeEvent
 		public static void onEntityRendererEvent(EntityRenderersEvent.RegisterRenderers event) {
 			ENTITY_RENDERER_PAIRS.forEach(entityRendererPair -> entityRendererPair.register(event));
+		}
+
+		@SubscribeEvent
+		public static void onRegisterGuiOverlays(RegisterGuiOverlaysEvent event) {
+			event.registerAboveAll("mtr_overlays", (gui, poseStack, partialTick, screenWidth, screenHeight) -> renderGameOverlayAction.accept(poseStack));
 		}
 	}
 

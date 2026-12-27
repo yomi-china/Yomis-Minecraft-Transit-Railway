@@ -125,6 +125,10 @@ public class PathData extends SerializedDataBase {
 		return startingPos.equals(pathData.startingPos) && endingPos.equals(pathData.endingPos);
 	}
 
+	public BlockPos getEndingPos() {
+		return endingPos;
+	}
+
 	public boolean isOppositeRail(PathData pathData) {
 		return startingPos.equals(pathData.endingPos) && endingPos.equals(pathData.startingPos);
 	}

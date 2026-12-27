@@ -1,17 +1,20 @@
-import { createColorPicker } from './colorpicker.js?v=64';
-import { createSelect } from './select.js?v=64';
-import { isFieldVisible } from './editor.js?v=64';
-import { t } from './i18n.js?v=64';
+import { createColorPicker } from './colorpicker.js?v=115';
+import { createSelect } from './select.js?v=115';
+import { isFieldVisible } from './editor.js?v=115';
+import { t } from './i18n.js?v=115';
+import { mountStops } from './stopsview.js?v=115';
 
 const FAILURE_STATUS_KEYS = {
 	editor_offline: 'editEditorOffline',
 	not_found: 'editObjectGone',
 	forbidden: 'editNotPermitted',
 	auth: 'editSessionExpired',
-	no_server: 'editNoServer'
+	no_server: 'editNoServer',
+	payload_too_large: 'editPayloadTooLarge'
 };
 
 let nextFieldId = 0;
+let nextErrorId = 0;
 
 /**
  * Renders a form's fields into a dedicated host and keeps its values in `form.values`.
@@ -26,6 +29,7 @@ export function mountFields(host, form, options) {
 	const handlers = options || {};
 	const entries = [];
 	let colorPicker = null;
+	let stopsControl = null;
 
 	host.textContent = '';
 
@@ -34,6 +38,12 @@ export function mountFields(host, form, options) {
 		const built = buildField(field, form, collapsible);
 		entries.push({ field, wrapper: built.wrapper, collapsible, select: built.select || null });
 		host.appendChild(built.wrapper);
+	});
+
+	// Give every control a stable link to its error line, so a screen reader hears the rejection with the
+	// field rather than as stray text.
+	entries.forEach(entry => {
+		describeError(entry.wrapper);
 	});
 
 	form.fields.forEach(field => {
@@ -63,6 +73,7 @@ export function mountFields(host, form, options) {
 		if (hostElement) {
 			hostElement.appendChild(colorPicker.root);
 		}
+		describeError(wrapper);
 	});
 
 	function findWrapper(key) {
@@ -70,10 +81,16 @@ export function mountFields(host, form, options) {
 		return entry ? entry.wrapper : null;
 	}
 
-	function notifyChange() {
+	/** A server error about one stop is reported against the whole stop table. */
+	function findWrapperForError(key) {
+		const name = String(key == null ? '' : key);
+		return findWrapper(/^stops(\[|$)/.test(name) ? 'stops' : name);
+	}
+
+	function notifyChange(forceLayout) {
 		const layoutChanged = refreshVisibility();
 		if (handlers.onChange) {
-			handlers.onChange(layoutChanged);
+			handlers.onChange(layoutChanged || forceLayout === true);
 		}
 	}
 
@@ -120,7 +137,7 @@ export function mountFields(host, form, options) {
 	}
 
 	function clearError(key) {
-		const wrapper = findWrapper(key);
+		const wrapper = findWrapperForError(key);
 		if (!wrapper) {
 			return;
 		}
@@ -130,11 +147,15 @@ export function mountFields(host, form, options) {
 			error.textContent = '';
 		}
 		wrapper.removeAttribute('data-invalid');
+		const control = controlOf(wrapper);
+		if (control) {
+			control.removeAttribute('aria-invalid');
+		}
 	}
 
 	function showErrors(errors) {
 		(errors || []).forEach(error => {
-			const wrapper = findWrapper(error.key);
+			const wrapper = findWrapperForError(error.key);
 			if (!wrapper) {
 				return;
 			}
@@ -144,6 +165,11 @@ export function mountFields(host, form, options) {
 				element.hidden = false;
 			}
 			wrapper.setAttribute('data-invalid', 'true');
+			describeError(wrapper);
+			const control = controlOf(wrapper);
+			if (control) {
+				control.setAttribute('aria-invalid', 'true');
+			}
 		});
 	}
 
@@ -160,9 +186,16 @@ export function mountFields(host, form, options) {
 		showErrors,
 		clearErrors,
 		clearError,
+		get stops() {
+			return stopsControl;
+		},
 		destroy() {
 			host.removeEventListener('input', onControlEvent);
 			host.removeEventListener('change', onControlEvent);
+			if (stopsControl) {
+				stopsControl.destroy();
+				stopsControl = null;
+			}
 			entries.forEach(entry => {
 				if (entry.select) {
 					entry.select.destroy();
@@ -192,6 +225,49 @@ export function mountFields(host, form, options) {
 
 		if (field.type === 'corners') {
 			inner.appendChild(renderCornersButton(handlers));
+			inner.appendChild(errorElement());
+			return { wrapper };
+		}
+
+		if (field.type === 'stops') {
+			// The stop table brings its own heading, rows and controls; this wrapper only carries the field's
+			// identity so the form can validate and submit it like any other value.
+			stopsControl = mountStops(inner, {
+				value: form.values[field.key],
+				lookup: form.lookup,
+				transportMode: form.mode,
+				canEdit: handlers.canEdit !== false,
+				onChange: (stops, layoutChanged) => {
+					form.values[field.key] = stops;
+					clearError(field.key);
+					notifyChange(layoutChanged);
+				},
+				onStopsChange: list => {
+					if (handlers.onStopsChange) {
+						handlers.onStopsChange(list);
+					}
+				},
+				onPickModeChange: picking => {
+					if (handlers.onPickModeChange) {
+						handlers.onPickModeChange(picking);
+					}
+				},
+				onStopFocus: id => {
+					if (handlers.onStopFocus) {
+						handlers.onStopFocus(id);
+					}
+				},
+				onStopFlash: id => {
+					if (handlers.onStopFlash) {
+						handlers.onStopFlash(id);
+					}
+				},
+				onLayoutChange: () => {
+					if (handlers.onLayoutChange) {
+						handlers.onLayoutChange();
+					}
+				}
+			});
 			inner.appendChild(errorElement());
 			return { wrapper };
 		}
@@ -250,6 +326,24 @@ export function mountFields(host, form, options) {
 		inner.appendChild(errorElement());
 		return { wrapper, select };
 	}
+}
+
+/** @returns the focusable control of a field wrapper, whichever kind it is. */
+function controlOf(wrapper) {
+	return wrapper.querySelector('.edit-field__input, .select__trigger, .switch__input, .color-picker__hex');
+}
+
+/** Links a field's control to its error line once, so the message is announced with the field. */
+function describeError(wrapper) {
+	const error = wrapper.querySelector('.edit-field__error');
+	const control = controlOf(wrapper);
+	if (!error || !control) {
+		return;
+	}
+	if (!error.id) {
+		error.id = 'edit-error-' + (++nextErrorId);
+	}
+	control.setAttribute('aria-describedby', error.id);
 }
 
 function renderSwitch(field, form, inputId) {

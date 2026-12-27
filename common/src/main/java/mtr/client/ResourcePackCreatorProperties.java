@@ -318,7 +318,7 @@ public class ResourcePackCreatorProperties implements IResourcePackCreatorProper
 	}
 
 	public JsonArray getModelPartsArray() {
-		return modelObject.has(KEY_MODEL_OUTLINER) ? modelObject.getAsJsonArray(KEY_MODEL_OUTLINER) : new JsonArray();
+		return BbModelCompat.getModelPartList(modelObject);
 	}
 
 	public String getTransportMode() {

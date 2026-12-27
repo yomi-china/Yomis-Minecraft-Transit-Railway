@@ -101,19 +101,10 @@ public abstract class ModelTrainBase extends EntityModel<Entity> implements IGui
 		matrices.popPose();
 	}
 
-	/**
-	 * Whether this model can produce geometry for the given render stage. Returning false lets the renderer skip
-	 * creating a vertex buffer and walking the model hierarchy for an empty stage. Defaults to true so that addon
-	 * models keep their existing behaviour.
-	 */
 	public boolean hasRenderStage(RenderStage renderStage) {
 		return true;
 	}
 
-	/**
-	 * Whether this model has any dynamic text display. When false the text buffer is not created at all.
-	 * Defaults to true so that addon models keep their existing behaviour.
-	 */
 	protected boolean hasTextDisplays() {
 		return true;
 	}

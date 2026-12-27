@@ -17,7 +17,14 @@ public final class WebDashboardSession {
 	public static final String COOKIE_NAME = "mtr_dashboard_session";
 
 	private static final int COOKIE_MAX_AGE_SECONDS = 365 * 24 * 3600;
-	private static final int MAX_REQUEST_BODY_CHARS = 4096;
+
+	/**
+	 * The largest request body the write endpoints accept, in characters. It has to hold a whole route stop
+	 * table: a thirty-stop route with custom destinations and dwell times is around six kilobytes, so the old
+	 * four-kilobyte limit rejected perfectly ordinary saves. The stop count itself is capped in
+	 * {@code WebDashboardFields}, which keeps this a backstop rather than the real limit.
+	 */
+	public static final int MAX_REQUEST_BODY_CHARS = 262144;
 
 	private final Session session;
 
@@ -73,7 +80,7 @@ public final class WebDashboardSession {
 				while ((read = reader.read(buffer)) != -1) {
 					builder.append(buffer, 0, read);
 					if (builder.length() > MAX_REQUEST_BODY_CHARS) {
-						System.out.println("[MTR-WebDashboard] Refused an oversized request body");
+						WebDashboardLog.debug(WebDashboardErrorCode.BAD_REQUEST, "refused an oversized request body");
 						return null;
 					}
 				}
@@ -82,7 +89,7 @@ public final class WebDashboardSession {
 			final JsonElement parsed = JsonParser.parseString(builder.toString());
 			return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not read a JSON request body: " + e);
+			WebDashboardLog.debug(WebDashboardErrorCode.BAD_REQUEST, "could not read a JSON request body: " + e.getMessage());
 			return null;
 		}
 	}

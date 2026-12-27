@@ -11,6 +11,7 @@ import mtr.block.BlockTactileMap;
 import mtr.client.ClientData;
 import mtr.client.Config;
 import mtr.client.IDrawing;
+import mtr.client.NetworkAudioPlayer;
 import mtr.data.Depot;
 import mtr.data.IGui;
 import mtr.data.PIDSType;
@@ -18,7 +19,9 @@ import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.Station;
 import mtr.item.ItemBlockClickingBase;
+import mtr.mappings.RegistryUtilitiesClient;
 import mtr.packet.IPacket;
+import mtr.client.HornClient;
 import mtr.packet.PacketTrainDataGuiClient;
 import mtr.packet.PacketWebDashboardClient;
 import mtr.render.RenderAPGGlass;
@@ -278,6 +281,8 @@ public class MTRClient implements IPacket {
 
 		RegistryClient.registerNetworkReceiver(PACKET_VERSION_CHECK, packet -> PacketTrainDataGuiClient.openVersionCheckS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_CHUNK_S2C, packet -> PacketTrainDataGuiClient.receiveChunk(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_TRAIN_DISPATCH_RESULT, packet -> PacketTrainDataGuiClient.receiveTrainDispatchResultS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_TRAIN_DISPATCH_STATE, packet -> PacketTrainDataGuiClient.receiveTrainDispatchStateS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_OPEN_DASHBOARD_SCREEN, packet -> PacketTrainDataGuiClient.openDashboardScreenS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_REDSTONE_DOOR_CONTROL_SYNC, packet -> PacketTrainDataGuiClient.receiveRedstoneDoorControlS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_WEB_DASHBOARD_LOGIN_TOKEN, packet -> PacketWebDashboardClient.openWebDashboard(Minecraft.getInstance(), packet));
@@ -321,13 +326,34 @@ public class MTRClient implements IPacket {
 		RegistryClient.registerNetworkReceiver(PACKET_UPDATE_SCHEDULE, packet -> ClientData.updateSchedule(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_OPEN_LIFT_TRACK_FLOOR_SCREEN, packet -> PacketTrainDataGuiClient.openLiftTrackFloorS2C(Minecraft.getInstance(), packet));
 		RegistryClient.registerNetworkReceiver(PACKET_OPEN_LIFT_CUSTOMIZATION_SCREEN, packet -> PacketTrainDataGuiClient.openLiftCustomizationS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_JUNCTION, packet -> PacketTrainDataGuiClient.receiveShuntJunctionS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_CLEAR, packet -> PacketTrainDataGuiClient.receiveShuntClearS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_SHUNT_STATUS, packet -> PacketTrainDataGuiClient.receiveShuntStatusS2C(Minecraft.getInstance(), packet));
+		RegistryClient.registerNetworkReceiver(PACKET_TRAIN_HORN, packet -> HornClient.receiveHornS2C(packet.readLong(), packet.readBoolean()));
 
 		RegistryClient.registerKeyBinding(KeyMappings.LIFT_MENU);
+
+		RegistryUtilitiesClient.registerClientTickEvent(minecraft -> {
+			if (minecraft.level == null) {
+				if (NetworkAudioPlayer.isPlaying()) {
+					NetworkAudioPlayer.stopAll();
+				}
+				HornClient.clear();
+			}
+		});
+		RegistryUtilitiesClient.registerClientStoppingEvent(minecraft -> {
+			NetworkAudioPlayer.stopAll();
+			HornClient.clear();
+		});
 
 		if (!Keys.LIFTS_ONLY) {
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_ACCELERATE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_BRAKE);
 			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_TOGGLE_DOORS);
+			RegistryClient.registerKeyBinding(KeyMappings.TRAIN_HORN);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_TOGGLE);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_REVERSE);
+			RegistryClient.registerKeyBinding(KeyMappings.SHUNT_CONFIRM);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_1_NEGATIVE);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_2_NEGATIVE);
 			RegistryClient.registerKeyBinding(KeyMappings.DEBUG_3_NEGATIVE);
@@ -520,6 +546,7 @@ public class MTRClient implements IPacket {
 	}
 
 	public static void incrementGameTick() {
+		PerfDebug.onTick();
 		final float lastFrameDuration = getLastFrameDuration();
 		gameTickTest += lastFrameDuration;
 		if (isReplayMod || tick == 0) {

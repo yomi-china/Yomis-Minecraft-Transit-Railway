@@ -3,6 +3,8 @@ package mtr.webdashboard.tunnel;
 import io.netty.buffer.Unpooled;
 import mtr.Registry;
 import mtr.packet.IPacket;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import mtr.webdashboard.WebDashboardRuntime;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -90,7 +92,7 @@ public final class WebDashboardTunnelServer {
 				}
 			}
 		} catch (Throwable t) {
-			System.out.println("[MTR-WebDashboard] Ignored a malformed tunnel packet from a client: " + t);
+			WebDashboardLog.warn(WebDashboardErrorCode.TUNNEL_PROTOCOL, "ignored a malformed tunnel packet from a client", t);
 		}
 	}
 
@@ -165,8 +167,8 @@ public final class WebDashboardTunnelServer {
 				stream.abort(WebDashboardTunnelProtocol.CLOSE_PLAYER_DISCONNECTED);
 				return;
 			}
-			System.out.println("[MTR-WebDashboard] Tunnel stream " + stream.getId() + " opened for "
-					+ player.getName().getString() + " (active " + getActiveStreamCount() + ")");
+			WebDashboardLog.debug(WebDashboardErrorCode.TUNNEL_UNAVAILABLE, "tunnel stream " + stream.getId()
+					+ " opened for " + player.getName().getString() + " (active " + getActiveStreamCount() + ")");
 			stream.start(PUMP_EXECUTOR);
 		} catch (Exception e) {
 			closeQuietly(socket);
@@ -281,7 +283,8 @@ public final class WebDashboardTunnelServer {
 			return;
 		}
 		lastRejectLogMillis = now;
-		System.out.println("[MTR-WebDashboard] Tunnel OPEN from " + player.getName().getString() + " rejected: " + why);
+		WebDashboardLog.debug(WebDashboardErrorCode.TUNNEL_UNAVAILABLE,
+				"tunnel open from " + player.getName().getString() + " rejected: " + why);
 	}
 
 	private static void closeQuietly(Socket socket) {

@@ -14,6 +14,7 @@ import mtr.packet.UpdateBlueMap;
 import mtr.packet.UpdateDynmap;
 import mtr.packet.UpdateSquaremap;
 import mtr.path.PathData;
+import mtr.shunt.ShuntManager;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -68,6 +69,7 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 	public final RailwayDataRailActionsModule railwayDataRailActionsModule;
 	public final RailwayDataDriveTrainModule railwayDataDriveTrainModule;
 	public final RailwayDataRouteFinderModule railwayDataRouteFinderModule;
+	public final ShuntManager shuntManager;
 
 	private int prevPlatformCount;
 	private int prevSidingCount;
@@ -119,8 +121,6 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 	public RailwayData(Level world) {
 		super(NAME);
 		this.world = world;
-		// A brand new world does not go through load(), so reset the shared switch to its default
-		// here; loading an existing world overwrites this right after construction.
 		redstoneDoorControlEnabled = true;
 
 		trainPositions.add(new HashMap<>());
@@ -136,6 +136,7 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 		railwayDataCoolDownModule = new RailwayDataCoolDownModule(this, world, rails);
 		railwayDataDriveTrainModule = new RailwayDataDriveTrainModule(this, world, rails);
 		railwayDataRouteFinderModule = new RailwayDataRouteFinderModule(this, world, rails);
+		shuntManager = new ShuntManager(this, world);
 
 		updateNearbyTrains = new UpdateNearbyMovingObjects<>(PACKET_DELETE_TRAINS, PACKET_UPDATE_TRAINS);
 		updateNearbyLifts = new UpdateNearbyMovingObjects<>(PACKET_DELETE_LIFTS, PACKET_UPDATE_LIFTS);
@@ -325,6 +326,7 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 		});
 
 		updateNearbyTrains.startTick();
+		shuntManager.drainOps();
 		trainPositions.remove(0);
 		trainPositions.add(new HashMap<>());
 		schedulesForPlatform.clear();
@@ -544,10 +546,6 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 	private void sendRailsInChunks(ServerPlayer player, Map<BlockPos, Map<BlockPos, Rail>> railsToAdd) {
 		final long packetId = ++railsPacketIdCounter;
 
-		// An empty snapshot still has to be sent. ClientData.RAILS is only ever replaced by this
-		// packet, so skipping it leaves the client rendering the rails it was last given - from
-		// another dimension, another world or another server - until a non-empty snapshot happens
-		// to arrive. Same format as the chunked path below: one packet, chunk 0 of 1, no entries.
 		if (railsToAdd.isEmpty()) {
 			final FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
 			packet.writeLong(packetId);
@@ -649,11 +647,71 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 
 	// other
 
+	public boolean isPlayerRidingAnyVehicle(Player player) {
+		final UUID uuid = player.getUUID();
+		for (final Siding siding : sidings) {
+			for (final TrainServer train : siding.getTrains()) {
+				if (train.ridingEntities.contains(uuid)) {
+					return true;
+				}
+			}
+		}
+		for (final LiftServer lift : lifts) {
+			if (lift.ridingEntities.contains(uuid)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public boolean shouldReleasePlayer(Player player, long id) {
+		final boolean shunting = isShuntingVehicle(id);
+		final UUID uuid = player.getUUID();
+		boolean otherShunting = false;
+		long lowestOther = Long.MAX_VALUE;
+
+		for (final Siding siding : sidings) {
+			for (final TrainServer train : siding.getTrains()) {
+				if (train.id == id || !train.ridingEntities.contains(uuid)) {
+					continue;
+				}
+				if (train.isShunting()) {
+					otherShunting = true;
+				}
+				lowestOther = Math.min(lowestOther, train.id);
+			}
+		}
+		for (final LiftServer lift : lifts) {
+			if (lift.id != id && lift.ridingEntities.contains(uuid)) {
+				lowestOther = Math.min(lowestOther, lift.id);
+			}
+		}
+
+		if (otherShunting != shunting) {
+			// Exactly one of the two is being shunted, so that one keeps the player whichever id is lower.
+			return otherShunting;
+		}
+
+		return lowestOther < id;
+	}
+
+	private boolean isShuntingVehicle(long id) {
+		for (final Siding siding : sidings) {
+			for (final TrainServer train : siding.getTrains()) {
+				if (train.id == id && train.isShunting()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	public Map<BlockPos, Map<BlockPos, Rail>> getRailsMap() {
 		return rails;
 	}
 
 	public static void addRail(Map<BlockPos, Map<BlockPos, Rail>> rails, Set<Platform> platforms, Set<Siding> sidings, TransportMode transportMode, BlockPos posStart, BlockPos posEnd, Rail rail, long savedRailId) {
+		ShuntManager.bumpRailVersion();
 		try {
 			if (!rails.containsKey(posStart)) {
 				rails.put(posStart, new HashMap<>());
@@ -673,6 +731,7 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 	}
 
 	public static void removeNode(Level world, Map<BlockPos, Map<BlockPos, Rail>> rails, BlockPos pos) {
+		ShuntManager.bumpRailVersion();
 		try {
 			rails.remove(pos);
 			rails.forEach((startPos, railMap) -> {
@@ -697,6 +756,7 @@ public class RailwayData extends PersistentStateMapper implements IPacket {
 	}
 
 	public static void removeRailConnection(Level world, Map<BlockPos, Map<BlockPos, Rail>> rails, BlockPos pos1, BlockPos pos2) {
+		ShuntManager.bumpRailVersion();
 		try {
 			if (rails.containsKey(pos1)) {
 				rails.get(pos1).remove(pos2);

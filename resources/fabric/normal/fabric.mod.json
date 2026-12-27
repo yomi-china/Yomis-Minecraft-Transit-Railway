@@ -26,8 +26,7 @@
 		]
 	},
 	"mixins": [
-		"mtr.mixins.json",
-		"mtr.voxy.mixins.json"
+		"mtr.mixins.json"
 	],
 	"depends": {
 		"fabric": "*",

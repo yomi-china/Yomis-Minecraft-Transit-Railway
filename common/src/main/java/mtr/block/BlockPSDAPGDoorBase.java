@@ -101,8 +101,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 
 	@Override
 	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState blockState, BlockEntityType<T> type) {
-		// The redstone state is only needed on the logical server; skipping the client avoids
-		// ticking every door block entity while rendering.
 		if (level.isClientSide) {
 			return null;
 		}
@@ -138,11 +136,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 
 		private int open;
 		private float openClient;
-		/**
-		 * Cached redstone state, refreshed by {@link #redstoneTick()} once per tick on the bottom half.
-		 * External writes (trains, lifts, the scheduled close tick) read this instead of querying the
-		 * world, which keeps {@link #setOpen(int)} allocation-free and cheap.
-		 */
 		private boolean redstonePowered;
 		private boolean firstTick = true;
 		private long lastExternalTick = -1000;
@@ -173,7 +166,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 
 		public void setOpen(int open) {
 			lastExternalTick = level == null ? 0 : level.getGameTime();
-			// While a redstone signal holds the door open, trains/lifts/scheduled ticks must not close it.
 			if (redstonePowered) {
 				return;
 			}
@@ -188,10 +180,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 			}
 		}
 
-		/**
-		 * Called server-side once per tick for every door block entity. Only the bottom half does the
-		 * redstone scan and drives both halves, so the detection cost is paid once per door.
-		 */
 		public void redstoneTick() {
 			final Level world = level;
 			if (world == null) {
@@ -207,9 +195,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 			firstTick = false;
 
 			if (!enabled) {
-				// Feature off: behave like before the feature existed. The only leftovers are doors
-				// this feature had opened when the switch was flipped or when the chunk was reloaded,
-				// so release those once and otherwise stay completely inert (no world lookups).
 				if (redstonePowered || wasFirstTick) {
 					redstonePowered = false;
 					final TileEntityPSDAPGDoorBase upperBlockEntity = getUpperBlockEntity(world);
@@ -243,8 +228,6 @@ public abstract class BlockPSDAPGDoorBase extends BlockPSDAPGBase implements Ent
 			final int newOpen = open < target ? Math.min(target, open + REDSTONE_OPEN_STEP) : Math.max(target, open - REDSTONE_OPEN_STEP);
 			applyOpen(newOpen);
 			if (upperBlockEntity != null) {
-				// Always write through so a half that was changed externally while the bottom was
-				// held open gets pulled back in sync (applyOpen ignores unchanged values).
 				upperBlockEntity.applyOpen(newOpen);
 			}
 		}

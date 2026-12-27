@@ -6,6 +6,7 @@ import {
 	createView,
 	fitBounds,
 	gridSpacing,
+	hitTestAreas,
 	hitTestSavedRails,
 	isAreaVisible,
 	outlineWorldWidth,
@@ -21,14 +22,15 @@ import {
 	AREA_CORNER_RADIUS_PX,
 	SAVED_RAIL_CORNER_RADIUS_PX,
 	clampCornerRadius,
+	easeOutCubic,
 	isSaneArea,
 	isSanePoint,
 	snapAreaCorners,
 	FLY_DURATION_MS,
 	interpolateView
-} from './mapview.js?v=64';
-import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=64';
-import { planFocus, sameView } from './focus.js?v=64';
+} from './mapview.js?v=115';
+import { beginEdit, cancelEdit, dragToEdit, endEditDrag, getDraftBounds, isEditing } from './mapedit.js?v=115';
+import { planFocus, sameView } from './focus.js?v=115';
 
 const DRAG_THRESHOLD_PX = 4;
 const THEME_EVENT = 'mtr-themechange';
@@ -85,6 +87,8 @@ function readMapTheme() {
 		editingFill: light ? 'rgba(28, 28, 28, 0.06)' : 'rgba(255, 255, 255, 0.06)',
 		areaFill: accentRgba(accentText, 0.08),
 		areaFillSelected: accentRgba(accentText, 0.14),
+		areaFillHover: accentRgba(accentText, 0.16),
+		areaOutlineHover: accentRgba(accentText, 0.95),
 		areaOutlineFallback: accentRgba(accentText, 0.55),
 		areaOutlineSelected: accentRgba(accentText, 0.9),
 		savedRail: light ? 'rgba(28, 28, 28, 0.62)' : 'rgba(255, 255, 255, 0.6)',
@@ -94,15 +98,22 @@ function readMapTheme() {
 		labelStroke: light ? 'rgba(255, 255, 255, 0.85)' : 'rgba(0, 0, 0, 0.75)',
 		labelFill: light ? 'rgba(28, 28, 28, 0.95)' : 'rgba(255, 255, 255, 0.95)',
 		playerHalo: light ? 'rgba(28, 28, 28, 0.9)' : argbToRgba(0xFFFFFFFF),
+		stopRing: accentRgba(accent, 0.95),
+		stopBadgeFill: accent,
+		stopBadgeText: cssColor('--ui-accent-ink', '#07131f'),
+		pickHover: accentRgba(accentText, 0.95),
 		accent
 	};
 }
 
 let mapTheme = readMapTheme();
+let themeDirty = true;
 
 
 const el = {
 	canvas: null,
+	trainCanvas: null,
+	trainContext: null,
 	pointer: null
 };
 
@@ -113,7 +124,14 @@ const mapState = {
 	tab: 'stations',
 	selectedId: null,
 	childFocusId: null,
-	edit: null
+	hoverId: null,
+	edit: null,
+	/** Platform ids of the route whose card is open, in stop order; drawn as rings with a sequence number. */
+	routeStops: [],
+	/** Set while a route card waits for a platform to be clicked. */
+	pickMode: false,
+	pickModeTransport: null,
+	pickHoverId: null
 };
 
 const view = createView();
@@ -126,6 +144,7 @@ let context = null;
 let animation = null;
 let pointerState = null;
 let needsResize = true;
+let lastDevicePixelRatio = 0;
 let viewHasBeenPlaced = false;
 let zoomTargetScale = null;
 let zoomAnchorScreenX = 0;
@@ -135,11 +154,23 @@ let focusPulseFrame = 0;
 let focusPulseStart = 0;
 let focusPulseValue = 0;
 let focusPulseLastPaint = 0;
+let hoverAlpha = 0;
+let hoverFrame = 0;
+let hoverFrom = 0;
+let hoverTo = 0;
+let hoverStart = 0;
+
+const HOVER_FADE_MS = 160;
 
 export function init(canvas, callbacks) {
 	el.canvas = canvas;
 	handlers = callbacks || {};
 	context = canvas.getContext('2d');
+
+	const trainCanvas = (callbacks && callbacks.trainCanvas)
+		|| (typeof document !== 'undefined' ? document.getElementById('map-trains') : null);
+	el.trainCanvas = trainCanvas && typeof trainCanvas.getContext === 'function' ? trainCanvas : null;
+	el.trainContext = el.trainCanvas ? el.trainCanvas.getContext('2d') : null;
 
 	el.pointer = { x: 0, z: 0, valid: false };
 
@@ -154,6 +185,11 @@ export function init(canvas, callbacks) {
 	canvas.addEventListener('pointercancel', onPointerUp);
 	canvas.addEventListener('pointerleave', () => {
 		el.pointer.valid = false;
+		setHover(null);
+		if (mapState.pickHoverId != null) {
+			mapState.pickHoverId = null;
+			redraw();
+		}
 		notifyPointer();
 		redraw();
 	});
@@ -170,6 +206,10 @@ export function init(canvas, callbacks) {
 export function dispose() {
 	cancelFlight();
 	stopFocusPulse();
+	if (hoverFrame) {
+		cancelAnimationFrame(hoverFrame);
+		hoverFrame = 0;
+	}
 	if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
 		window.removeEventListener(THEME_EVENT, onThemeChange);
 	}
@@ -180,6 +220,7 @@ export function dispose() {
 }
 
 function onThemeChange() {
+	themeDirty = true;
 	redraw();
 }
 
@@ -201,6 +242,7 @@ export function setMode(mode) {
 		return;
 	}
 	mapState.mode = mode;
+	setHover(null);
 	rebuildGroups();
 	redraw();
 }
@@ -210,6 +252,7 @@ export function setTab(tab) {
 		return;
 	}
 	mapState.tab = tab;
+	setHover(null);
 	rebuildGroups();
 	redraw();
 }
@@ -237,6 +280,55 @@ export function setChildFocusId(id) {
 		return;
 	}
 	startFocusPulse();
+}
+
+/**
+ * Marks the stops of the route whose card is open, in stop order. A platform that a route visits twice keeps
+ * its first number and gets a second ring, which is how a round trip reads on the map.
+ *
+ * @param {Array<object|string>|null} stops stop objects with a platformId, or bare ids; null clears.
+ */
+export function setRouteStops(stops) {
+	const next = [];
+	(Array.isArray(stops) ? stops : []).forEach(stop => {
+		const id = stop && typeof stop === 'object' ? stop.platformId : stop;
+		if (id == null || String(id) === '') {
+			return;
+		}
+		next.push(String(id));
+	});
+
+	if (next.length === mapState.routeStops.length && next.every((id, index) => id === mapState.routeStops[index])) {
+		return;
+	}
+	mapState.routeStops = next;
+	redraw();
+}
+
+/**
+ * Turns the map into (or out of) a platform picker. `transportMode` narrows the hover highlight to platforms
+ * that could actually join the route, so the pointer never promises an add that the server would refuse.
+ */
+export function setPickMode(on, transportMode) {
+	const active = Boolean(on);
+	const mode = active ? (transportMode || null) : null;
+	if (mapState.pickMode === active && mapState.pickModeTransport === mode) {
+		return;
+	}
+
+	mapState.pickMode = active;
+	mapState.pickModeTransport = mode;
+	mapState.pickHoverId = null;
+	if (active) {
+		setHover(null);
+	}
+	updateCursor();
+	redraw();
+}
+
+/** @returns {boolean} whether the map is currently picking a platform. */
+export function isPickMode() {
+	return mapState.pickMode;
 }
 
 function startFocusPulse() {
@@ -416,7 +508,10 @@ export function redraw() {
 	if (!context || !el.canvas) {
 		return;
 	}
-	mapTheme = readMapTheme();
+	if (themeDirty) {
+		mapTheme = readMapTheme();
+		themeDirty = false;
+	}
 	resizeIfNeeded();
 
 	context.setTransform(1, 0, 0, 1, 0, 0);
@@ -429,21 +524,33 @@ export function redraw() {
 	drawSavedRails();
 	drawDraft();
 	drawLabels();
+	drawRouteStops();
 	drawPlayers();
-	drawTrains();
+	redrawTrains();
 	drawFocusMarker();
 	notifyViewChange();
+}
+
+/** Clears and repaints only the train overlay; the base map is left untouched. */
+export function redrawTrains() {
+	if (!handlers.drawTrains) {
+		return;
+	}
+	if (!el.trainContext || !el.trainCanvas) {
+		// Older page without the second canvas: draw on the base context after the base layers.
+		handlers.drawTrains(context, view, mapTheme);
+		return;
+	}
+	const ratio = devicePixelRatio();
+	el.trainContext.setTransform(1, 0, 0, 1, 0, 0);
+	el.trainContext.clearRect(0, 0, el.trainCanvas.width, el.trainCanvas.height);
+	el.trainContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+	handlers.drawTrains(el.trainContext, view, mapTheme);
 }
 
 function drawOverlay() {
 	if (handlers.drawOverlay) {
 		handlers.drawOverlay(context, view, mapTheme);
-	}
-}
-
-function drawTrains() {
-	if (handlers.drawTrains) {
-		handlers.drawTrains(context, view, mapTheme);
 	}
 }
 
@@ -465,20 +572,32 @@ function devicePixelRatio() {
 
 function resizeIfNeeded() {
 	const ratio = devicePixelRatio();
+	if (!needsResize && ratio === lastDevicePixelRatio && el.canvas.width > 0) {
+		return;
+	}
 	const rect = el.canvas.getBoundingClientRect();
 	const cssWidth = Math.max(1, Math.round(rect.width));
 	const cssHeight = Math.max(1, Math.round(rect.height));
 	const deviceWidth = Math.round(cssWidth * ratio);
 	const deviceHeight = Math.round(cssHeight * ratio);
 
-	if (needsResize || el.canvas.width !== deviceWidth || el.canvas.height !== deviceHeight) {
-		el.canvas.width = deviceWidth;
-		el.canvas.height = deviceHeight;
-		needsResize = false;
-	}
+	resizeCanvas(el.canvas, deviceWidth, deviceHeight);
+	resizeCanvas(el.trainCanvas, deviceWidth, deviceHeight);
 
 	view.width = cssWidth;
 	view.height = cssHeight;
+	lastDevicePixelRatio = ratio;
+	needsResize = false;
+}
+
+function resizeCanvas(canvas, width, height) {
+	if (!canvas) {
+		return;
+	}
+	if (canvas.width !== width || canvas.height !== height) {
+		canvas.width = width;
+		canvas.height = height;
+	}
 }
 
 function drawTerrain() {
@@ -536,6 +655,12 @@ function drawAreas() {
 		const fill = selected ? mapTheme.areaFillSelected : mapTheme.areaFill;
 		const outline = selected ? mapTheme.areaOutlineSelected : (rgbToCss(area.color) || mapTheme.areaOutlineFallback);
 		drawAreaShape(area, outline, fill);
+		if (!selected && hoverAlpha > 0.01 && mapState.hoverId != null && String(area.id) === mapState.hoverId) {
+			context.save();
+			context.globalAlpha = hoverAlpha;
+			drawAreaShape(area, mapTheme.areaOutlineHover, mapTheme.areaFillHover);
+			context.restore();
+		}
 	});
 }
 
@@ -551,6 +676,101 @@ function areaKeyForTab() {
 
 function matchesMode(object) {
 	return mapState.mode === 'all' || object.transportMode === mapState.mode;
+}
+
+/** @returns {{id: string, area: object}|null} the area under the pointer on the current tab, mode-filtered. */
+function areaHitAt(worldX, worldZ) {
+	const key = areaKeyForTab();
+	if (!key) {
+		return null;
+	}
+	return hitTestAreas(mapState.world ? mapState.world[key] : null, worldX, worldZ, {
+		mode: key === 'depots' ? mapState.mode : 'all'
+	});
+}
+
+function updateHover(worldX, worldZ) {
+	if (isEditing(mapState.edit)) {
+		setHover(null);
+		return;
+	}
+	if (mapState.pickMode) {
+		setHover(null);
+		updatePickHover(worldX, worldZ);
+		return;
+	}
+	if (mapState.pickHoverId != null) {
+		mapState.pickHoverId = null;
+		redraw();
+	}
+	const hit = areaHitAt(worldX, worldZ);
+	setHover(hit ? hit.id : null);
+}
+
+/** Highlights the platform a click would add: only one that belongs to the picking route's transport mode. */
+function updatePickHover(worldX, worldZ) {
+	const hit = hitTestSavedRails(savedRailGroups, worldX, worldZ);
+	let next = null;
+	if (hit && hit.item) {
+		const allowed = !mapState.pickModeTransport || hit.item.transportMode === mapState.pickModeTransport;
+		if (allowed) {
+			next = String(hit.item.id);
+		}
+	}
+	if (mapState.pickHoverId === next) {
+		return;
+	}
+	mapState.pickHoverId = next;
+	redraw();
+}
+
+/**
+ * Hovering an area is the map telling you it can be clicked. The 160ms fade keeps the outline from blinking
+ * when the pointer crosses many small selections at low zoom.
+ */
+function setHover(id) {
+	const next = id == null ? null : String(id);
+	if (next === mapState.hoverId) {
+		return;
+	}
+	mapState.hoverId = next;
+	updateCursor();
+	startHoverFade(next ? 1 : 0);
+}
+
+/** The cursor is the map's cheapest affordance: pointer over a clickable area, crosshair while picking. */
+function updateCursor() {
+	if (!el.canvas) {
+		return;
+	}
+	if (mapState.pickMode) {
+		el.canvas.style.cursor = 'crosshair';
+		return;
+	}
+	el.canvas.style.cursor = mapState.hoverId ? 'pointer' : '';
+}
+
+function startHoverFade(target) {
+	hoverFrom = hoverAlpha;
+	hoverTo = target;
+	hoverStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+	const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+		&& window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	if (reduce) {
+		hoverAlpha = target;
+		redraw();
+		return;
+	}
+	if (hoverFrame) {
+		return;
+	}
+	const step = now => {
+		const progress = Math.min(1, (now - hoverStart) / HOVER_FADE_MS);
+		hoverAlpha = hoverFrom + (hoverTo - hoverFrom) * easeOutCubic(progress);
+		redraw();
+		hoverFrame = progress < 1 ? requestAnimationFrame(step) : 0;
+	};
+	hoverFrame = requestAnimationFrame(step);
 }
 
 function drawAreaShape(area, outlineColor, fillColor) {
@@ -630,6 +850,23 @@ function drawSavedRails() {
 		context.strokeStyle = SELECTION_RING_COLOUR;
 		context.lineWidth = 2;
 		context.stroke();
+	}
+
+	// While the route card is picking, the hovered platform is outlined so the click is a confirmation, not a
+	// guess. Only platforms of the route's own transport mode are highlighted (see updatePickHover).
+	if (mapState.pickHoverId != null) {
+		const hoverGroup = savedRailGroups.find(group => group.items.some(item => String(item.id) === mapState.pickHoverId));
+		if (hoverGroup) {
+			const topLeft = worldToScreen(view, hoverGroup.pos.x, hoverGroup.pos.z);
+			const bottomRight = worldToScreen(view, hoverGroup.pos.x + 1, hoverGroup.pos.z + 1);
+			const rect = snapRect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
+			const radius = clampCornerRadius(SAVED_RAIL_CORNER_RADIUS_PX + 3, rect.width + 8, rect.height + 8);
+			context.beginPath();
+			context.roundRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8, radius);
+			context.strokeStyle = mapTheme.pickHover;
+			context.lineWidth = 2;
+			context.stroke();
+		}
 	}
 }
 
@@ -781,6 +1018,54 @@ function areaContains(area, x, z) {
 	return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
 }
 
+/**
+ * Draws the stop sequence of the route whose card is open. The ring is drawn for every stop; the number only
+ * for the first visit of a platform, because a round trip can legitimately visit the same platform twice and
+ * two numbers cannot share one marker. Below a readable zoom the numbers are omitted rather than smeared.
+ */
+function drawRouteStops() {
+	if (mapState.routeStops.length === 0 || !mapState.index) {
+		return;
+	}
+	const seen = new Set();
+	const showNumbers = view.scale >= 0.55;
+	const font = '700 10px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+	mapState.routeStops.forEach((id, index) => {
+		const platform = mapState.index.platformById.get(id);
+		if (!platform || !isSanePoint(platform.midX, platform.midZ)) {
+			return;
+		}
+		const screen = worldToScreen(view, platform.midX + 0.5, platform.midZ + 0.5);
+		if (screen.x < -40 || screen.x > view.width + 40 || screen.y < -40 || screen.y > view.height + 40) {
+			return;
+		}
+
+		const duplicate = seen.has(id);
+		seen.add(id);
+
+		context.save();
+		context.beginPath();
+		context.arc(screen.x, screen.y, duplicate ? 11 : 9.5, 0, Math.PI * 2);
+		context.strokeStyle = mapTheme.stopRing;
+		context.lineWidth = duplicate ? 1 : 1.75;
+		context.stroke();
+
+		if (!duplicate && showNumbers) {
+			context.beginPath();
+			context.arc(screen.x, screen.y, 8, 0, Math.PI * 2);
+			context.fillStyle = mapTheme.stopBadgeFill;
+			context.fill();
+			context.fillStyle = mapTheme.stopBadgeText;
+			context.font = font;
+			context.textAlign = 'center';
+			context.textBaseline = 'middle';
+			context.fillText(String(index + 1), screen.x, screen.y + 0.5);
+		}
+		context.restore();
+	});
+}
+
 function drawPlayers() {
 	const players = mapState.world && Array.isArray(mapState.world.players) ? mapState.world.players : [];
 	players.forEach(player => {
@@ -795,11 +1080,11 @@ function drawPlayers() {
 		const y = Math.round(screen.y);
 
 		context.fillStyle = mapTheme.playerHalo;
-		context.fillRect(x - 2, y - 3, 4, 6);
-		context.fillRect(x - 3, y - 2, 6, 4);
+		context.fillRect(x - 5, y - 6, 10, 12);
+		context.fillRect(x - 6, y - 5, 12, 10);
 
 		context.fillStyle = argbToRgba(COLOR_PLAYER_MARKER);
-		context.fillRect(x - 2, y - 2, 4, 4);
+		context.fillRect(x - 4, y - 4, 8, 8);
 	});
 }
 
@@ -868,6 +1153,7 @@ function onPointerDown(event) {
 	const pans = event.button === 1 || (!editing && event.button === 0) || (editing && event.button === 2);
 
 	if (pans) {
+		setHover(null);
 		pointerState = { kind: 'pan', lastX: point.x, lastY: point.y, moved: false };
 		cancelFlight();
 		el.canvas.setPointerCapture(event.pointerId);
@@ -913,6 +1199,7 @@ function onPointerMove(event) {
 			notifyDraft();
 		}
 	} else {
+		updateHover(world.x, world.z);
 		redraw();
 	}
 
@@ -946,15 +1233,17 @@ function onPointerUp(event) {
 	if (state.kind === 'pan' && !state.moved && event.button === 0) {
 		const point = toCanvasPoint(event);
 		const world = screenToWorld(view, point.x, point.y);
-		const hit = hitTestSavedRails(savedRailGroups, world.x, world.z);
+		const railHit = hitTestSavedRails(savedRailGroups, world.x, world.z);
+		const areaHit = railHit ? null : areaHitAt(world.x, world.z);
 		if (handlers.onSelect) {
-			handlers.onSelect(hit ? hit.item.id : null, {
+			handlers.onSelect(railHit ? railHit.item.id : areaHit ? areaHit.id : null, {
 				clientX: event.clientX,
 				clientY: event.clientY,
 				x: point.x,
 				y: point.y,
 				worldX: world.x,
-				worldZ: world.z
+				worldZ: world.z,
+				kind: railHit ? 'saved' : areaHit ? (mapState.tab === 'depots' ? 'depot' : 'station') : null
 			});
 		}
 	}
@@ -1077,11 +1366,23 @@ export function followTo(worldX, worldZ, damping) {
 }
 
 export function focusOnTarget(kind, object, index) {
-	const plan = planFocus(kind, object, index, view);
+	const plan = planFocus(kind, object, index, view, focusInsets());
 	if (plan.targetView) {
 		flyTo(plan.targetView);
 	}
 	return { animate: plan.animate, anchorScreen: plan.anchorScreen, hasArea: plan.hasArea, isEmpty: plan.isEmpty };
+}
+
+/**
+ * @returns {{left: number, right: number, top: number, bottom: number}|null} the space the sidebar and the
+ *          edit card cover, or null when the map is too narrow for framing between them.
+ */
+function focusInsets() {
+	if (view.width < 900) {
+		return null;
+	}
+	const sidebar = parseFloat(cssColor('--ui-sidebar-width', '360')) || 360;
+	return { left: sidebar + 32, right: 356, top: 16, bottom: 16 };
 }
 
 function notifyPointer() {

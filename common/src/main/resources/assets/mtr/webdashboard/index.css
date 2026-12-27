@@ -197,6 +197,19 @@ body[data-view="dashboard"] .shell {
 
 /* ---------------------------------------------------------------- topbar */
 
+/* Text the page needs and the eye does not: the bar carries the actions, not a lettered logo. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
 .topbar {
 	position: relative;
 	z-index: 4;
@@ -232,21 +245,14 @@ body[data-view="dashboard"] .shell {
 	fill: currentColor;
 }
 
-.topbar__title {
-	margin: 0;
-	min-width: 0;
+.topbar__world {
+	max-width: 180px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ui-text);
-	font-size: 15px;
-	line-height: 20px;
-	font-weight: 700;
-	letter-spacing: -0.01em;
-}
-
-.topbar__world {
-	display: none;
+	color: var(--ui-muted);
+	font-size: 11.5px;
+	line-height: 16px;
 }
 
 .topbar__actions {
@@ -254,6 +260,32 @@ body[data-view="dashboard"] .shell {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+}
+
+/* Icon-only buttons name themselves on hover and on keyboard focus, instead of a native title a second later. */
+.topbar__actions .icon-button[data-tip] {
+	position: relative;
+}
+
+.topbar__actions .icon-button[data-tip]:hover::after,
+.topbar__actions .icon-button[data-tip]:focus-visible::after {
+	content: attr(data-tip);
+	position: absolute;
+	top: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 80;
+	padding: 4px 8px;
+	border-radius: 6px;
+	background: var(--ui-surface-solid);
+	color: var(--ui-text);
+	font-size: 11px;
+	line-height: 14px;
+	font-weight: 400;
+	letter-spacing: 0;
+	white-space: nowrap;
+	box-shadow: var(--ui-shadow-soft);
+	pointer-events: none;
 }
 
 .topbar .button--text {
@@ -363,7 +395,7 @@ body[data-view="dashboard"] .shell {
 .badge--muted {
 	height: auto;
 	padding: 0;
-	font-size: 10.5px;
+	font-size: 11px;
 }
 
 .badge--muted[data-state="editable"] {
@@ -662,34 +694,151 @@ body[data-view="dashboard"] .shell {
 
 .sidebar__tabs {
 	flex: 0 0 auto;
-	padding: 8px 16px 0;
+	padding: 12px 16px 0;
 }
 
 .sidebar__filters {
 	flex: 0 0 auto;
-	padding: 16px 16px 0;
+	padding: 12px 16px 0;
+}
+
+/*
+ * A quiet command-search in the sidebar header. At rest it is a compact pill that carries its own shortcut;
+ * click or Ctrl/Cmd+K stretches it to the header width. It sits in normal flow, so the list starts below it
+ * and nothing is ever cut or hazed by it.
+ */
+.sidebar__stage {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.search-wrap {
+	position: relative;
+	flex: 0 0 auto;
+	align-self: flex-start;
+	margin: 12px 16px 0;
+	width: 150px;
+	transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sidebar__search {
-	flex: 0 0 auto;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 48px;
-	margin: 16px 16px 0;
-	padding: 0 8px 0 16px;
-	border: 1px solid var(--ui-line);
+	position: relative;
+	width: 100%;
+	height: 40px;
+	border: 0;
 	border-radius: var(--ui-radius-pill);
-	background: transparent;
-	box-shadow: 0 0 0 0 transparent;
+	/* A tint of the text colour, so the pill reads in both themes without a border. */
+	background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+	overflow: hidden;
 	transition:
-		border-color 180ms var(--ui-ease),
-		box-shadow 180ms var(--ui-ease);
+		background-color 150ms var(--ui-ease),
+		box-shadow 150ms var(--ui-ease);
+}
+
+.sidebar__search:hover {
+	background: color-mix(in srgb, var(--ui-text) 9%, transparent);
 }
 
 .sidebar__search:focus-within {
-	border-color: var(--ui-focus-border);
 	box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+/*
+ * Tabbed into while still closed, the pill only had the 12% halo, which reads as nothing. Give it the same
+ * ring every other control gets. Once open, the caret in the field is the indicator.
+ */
+.sidebar__search:has(.search__trigger:focus-visible) {
+	outline: 2px solid var(--ui-accent-text);
+	outline-offset: 2px;
+}
+
+.sidebar__search[data-pressed="true"] {
+	transform: scale(0.97);
+	transition: transform 380ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.search__trigger,
+.search__field {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+}
+
+.search__trigger {
+	width: max-content;
+	padding: 0 8px 0 14px;
+	border: 0;
+	background: none;
+	color: var(--ui-text-2);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: opacity 180ms var(--ui-ease) 60ms, filter 180ms var(--ui-ease) 60ms;
+}
+
+.search__field {
+	padding: 0 8px 0 14px;
+	opacity: 0;
+	filter: blur(4px);
+	pointer-events: none;
+	transition: opacity 120ms var(--ui-ease), filter 120ms var(--ui-ease);
+}
+
+.sidebar__search[data-open="true"] .search__trigger {
+	opacity: 0;
+	filter: blur(4px);
+	pointer-events: none;
+	transition-delay: 0ms;
+	transition-duration: 120ms;
+}
+
+.sidebar__search[data-open="true"] .search__field {
+	opacity: 1;
+	filter: blur(0);
+	pointer-events: auto;
+	transition: opacity 180ms var(--ui-ease) 60ms, filter 180ms var(--ui-ease) 60ms;
+}
+
+.search__keys {
+	display: flex;
+	gap: 4px;
+	margin-left: 2px;
+}
+
+.search__key {
+	min-width: 20px;
+	height: 20px;
+	padding: 0 5px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+	color: var(--ui-muted);
+	font-family: inherit;
+	font-size: 10.5px;
+	line-height: 1;
+	font-weight: 500;
+	transition:
+		background-color 150ms var(--ui-ease),
+		color 75ms var(--ui-ease);
+}
+
+.search__key[data-on="true"] {
+	background: color-mix(in srgb, var(--ui-text) 16%, transparent);
+	color: var(--ui-text);
+}
+
+.search__key--esc {
+	flex: 0 0 auto;
 }
 
 .search__icon {
@@ -733,9 +882,9 @@ body[data-view="dashboard"] .shell {
 	overscroll-behavior: contain;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	margin-top: 8px;
-	padding: 0 8px 16px;
+	gap: 4px;
+	margin-top: 16px;
+	padding: 0 8px 8px;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ui-line-strong) transparent;
 }
@@ -764,11 +913,11 @@ body[data-view="dashboard"] .shell {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 4px;
-	height: 48px;
+	height: 40px;
 	padding: 0;
-	border: 1px solid var(--ui-line);
-	border-radius: var(--ui-radius-pill);
-	background: color-mix(in srgb, var(--ui-text) 3.5%, transparent);
+	border: 0;
+	border-radius: 0;
+	background: transparent;
 	touch-action: none;
 	user-select: none;
 }
@@ -777,13 +926,13 @@ body[data-view="dashboard"] .shell {
 	position: relative;
 	z-index: 1;
 	width: 100%;
-	height: 46px;
+	height: 40px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: var(--ui-radius-pill);
+	border: 0;
+	border-radius: 0;
 	background: transparent;
 	color: var(--ui-muted);
 	font: inherit;
@@ -827,18 +976,16 @@ body[data-view="dashboard"] .shell {
 .tabs::before {
 	content: "";
 	position: absolute;
-	top: 0;
+	bottom: 0;
 	left: 0;
 	z-index: 0;
-	width: var(--tabs-indicator-w, 0px);
-	height: 46px;
+	width: 22px;
+	height: 2px;
 	border: 0;
-	border-radius: var(--ui-radius-pill);
-	background: var(--ui-accent-soft);
-	transform: translateX(var(--tabs-indicator-x, 0px));
-	transition:
-		transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
-		width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+	border-radius: 2px;
+	background: var(--ui-accent-text);
+	transform: translateX(calc(var(--tabs-indicator-x, 0px) + (var(--tabs-indicator-w, 0px) - 22px) / 2));
+	transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 	pointer-events: none;
 }
 
@@ -881,6 +1028,13 @@ body[data-view="dashboard"] .shell {
 	color: var(--ui-text-2);
 }
 
+.chip:disabled {
+	opacity: 0.45;
+	cursor: default;
+	background-color: transparent;
+	color: var(--ui-muted);
+}
+
 .chip[aria-pressed="true"] {
 	border-color: var(--ui-accent-border);
 	background-color: var(--ui-accent-soft);
@@ -897,7 +1051,7 @@ body[data-view="dashboard"] .shell {
 }
 
 .chip__count {
-	font-size: 10px;
+	font-size: 11px;
 	font-variant-numeric: tabular-nums;
 	color: var(--ui-muted);
 }
@@ -1013,7 +1167,7 @@ body[data-view="dashboard"] .shell {
 	border-radius: 4px;
 	background-color: var(--ui-surface-input);
 	color: var(--ui-muted);
-	font-size: 10px;
+	font-size: 11px;
 	line-height: 14px;
 	font-weight: 400;
 	letter-spacing: 0.02em;
@@ -1102,6 +1256,7 @@ body[data-view="dashboard"] .shell {
 /* empty state */
 
 .empty {
+	margin-top: 0;
 	padding: 32px 24px;
 	text-align: center;
 }
@@ -1127,6 +1282,26 @@ body[data-view="dashboard"] .shell {
 	line-height: 18px;
 }
 
+/* ---------------------------------------------------------------- sidebar readout */
+
+/*
+ * The panel is full height by design, so a short list leaves air below it. The readout is the bottom anchor:
+ * a hairline and one live count, no new controls.
+ */
+.sidebar__foot {
+	flex: 0 0 auto;
+	padding: 8px 16px 10px;
+	border-top: 1px solid var(--ui-line);
+}
+
+.sidebar__count {
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	letter-spacing: 0.01em;
+	font-variant-numeric: tabular-nums;
+}
+
 /* ---------------------------------------------------------------- map panel */
 
 .map-area {
@@ -1143,13 +1318,17 @@ body[data-view="dashboard"] .shell {
 	content: none;
 }
 
-#map {
+#map, #map-trains {
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
 	display: block;
 	touch-action: none;
+}
+
+#map-trains {
+	pointer-events: none;
 }
 
 .map-area.is-editing #map {
@@ -1234,6 +1413,87 @@ body[data-view="dashboard"] .shell {
 	backdrop-filter: blur(14px);
 }
 
+.map-trains-status {
+	position: absolute;
+	right: 16px;
+	bottom: 16px;
+	z-index: 2;
+	max-width: min(420px, calc(100vw - 32px));
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 4px 8px;
+	border-radius: 6px;
+	background: var(--ui-map-glass);
+	color: var(--ui-map-muted);
+	font-size: 10.5px;
+	line-height: 14px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	pointer-events: none;
+	-webkit-backdrop-filter: blur(14px);
+	backdrop-filter: blur(14px);
+}
+
+/* The save toast: one line, one undo, floating over the map's bottom edge. */
+.save-toast {
+	position: absolute;
+	left: 50%;
+	bottom: 24px;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 40px;
+	padding: 0 8px 0 16px;
+	border-radius: var(--ui-radius-pill);
+	background: var(--ui-map-glass-strong);
+	box-shadow: var(--ui-shadow-soft);
+	-webkit-backdrop-filter: blur(18px) saturate(130%);
+	backdrop-filter: blur(18px) saturate(130%);
+	transform: translateX(-50%);
+	animation: save-toast-in 200ms var(--ui-ease) both;
+}
+
+.save-toast__text {
+	color: var(--ui-map-text);
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+}
+
+.save-toast[data-state="error"] .save-toast__text {
+	color: var(--ui-danger);
+}
+
+.save-toast__undo {
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--ui-radius-pill);
+	background: transparent;
+	color: var(--ui-accent-text);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+	transition: background-color var(--ui-fast) var(--ui-ease);
+}
+
+.save-toast__undo:hover {
+	background: var(--ui-accent-soft);
+}
+
+@keyframes save-toast-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 6px);
+	}
+	to {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+}
+
 .map-editing-bar {
 	position: absolute;
 	top: 16px;
@@ -1270,7 +1530,7 @@ body[data-view="dashboard"] .shell {
 	border-radius: 6px;
 	background-color: rgba(255, 255, 255, 0.08);
 	color: var(--ui-map-muted);
-	font-size: 10.5px;
+	font-size: 11px;
 	line-height: 14px;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -1591,7 +1851,7 @@ body[data-view="dashboard"] .shell {
 	position: relative;
 	flex: 1 1 auto;
 	min-width: 0;
-	height: 150px;
+	height: 110px;
 	border-radius: var(--ui-radius-sm);
 	background-color: #000000;
 	background-image:
@@ -2149,6 +2409,37 @@ body[data-view="dashboard"] .shell {
 	min-height: 44px;
 }
 
+/*
+ * The discard bar replaces a native confirm(): a strip inside the card, text on its own line and actions
+ * right-aligned, both on the small button step. It never animates the card's transform or opacity.
+ */
+.edit-card__confirm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 16px;
+	padding: 12px 0;
+	border-top: 1px solid var(--ui-line);
+}
+
+.edit-card__confirm-text {
+	margin: 0;
+	color: var(--ui-warning);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.edit-card__confirm-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.edit-card__confirm .button {
+	min-height: 32px;
+	padding: 0 12px;
+}
+
 /* ---------------------------------------------------------------- focus and accessibility */
 
 .chip:focus-visible,
@@ -2182,6 +2473,14 @@ body[data-theme="light"] .map-controls .icon-button {
 
 body[data-theme="light"] .button--filled {
 	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+/*
+ * A white station colour would disappear on the light glass. The ring keeps every swatch readable without
+ * changing the colour the player chose.
+ */
+body[data-view="dashboard"][data-theme="light"] .row__swatch {
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -2503,169 +2802,300 @@ body[data-theme="light"] .button--filled {
 }
 
 .stats__body {
-	gap: 20px;
-	padding: 20px 24px 24px;
+	gap: 16px;
+	padding: 18px 24px 20px;
 }
 
-.stats-summary {
+/*
+ * The panel is built around the network itself. The atlas takes the height it needs for a readable
+ * diagram; the departure board beside it is the only place the accent numeral appears.
+ */
+.stats-hero {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 12px;
+	grid-template-columns: minmax(0, 1fr) 236px;
+	gap: 20px;
+	flex: 0 0 auto;
+	min-height: 0;
 }
 
-.stats-tile {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: 14px 18px;
+.stats-atlas {
+	position: relative;
+	height: 330px;
+	overflow: hidden;
 	border: 1px solid var(--ui-line);
 	border-radius: var(--ui-radius-md);
-	background: var(--ui-accent-softer);
+	background: color-mix(in srgb, var(--ui-text) 2%, transparent);
 }
 
-.stats-tile__value {
-	color: var(--ui-accent-text);
-	font-size: 28px;
-	line-height: 34px;
+.stats-atlas__svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.stats-atlas__grid-line {
+	stroke: var(--ui-line-strong);
+	stroke-width: 1;
+}
+
+.stats-atlas__grid {
+	opacity: 0.28;
+}
+
+.stats-atlas__area {
+	fill: var(--ui-text);
+	fill-opacity: 0.035;
+	stroke: var(--ui-text);
+	stroke-opacity: 0.16;
+	stroke-width: 1;
+	opacity: 0;
+	transition: opacity 320ms var(--ui-ease);
+}
+
+.stats-atlas.is-revealed .stats-atlas__area {
+	opacity: 1;
+}
+
+.stats-atlas__scale {
+	opacity: 0;
+	transition: opacity 320ms var(--ui-ease) 200ms;
+}
+
+.stats-atlas.is-revealed .stats-atlas__scale {
+	opacity: 1;
+}
+
+.stats-atlas__scale path {
+	fill: none;
+	stroke: var(--ui-line-strong);
+	stroke-width: 1;
+}
+
+.stats-atlas__scale-label {
+	fill: var(--ui-muted);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+/* The lines draw themselves in stop order when the dialog opens; the dots and names follow. */
+.stats-atlas__route {
+	fill: none;
+	stroke-width: 2;
+	stroke-opacity: 0.68;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: var(--len, 1);
+	stroke-dashoffset: var(--len, 0);
+	transition: stroke-dashoffset 640ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stats-atlas.is-revealed .stats-atlas__route {
+	stroke-dashoffset: 0;
+}
+
+.stats-atlas__station {
+	fill: var(--ui-text);
+	opacity: 0;
+	transform: scale(0.4);
+	transform-box: fill-box;
+	transform-origin: center;
+	transition: opacity 260ms var(--ui-ease), transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stats-atlas.is-revealed .stats-atlas__station {
+	opacity: 0.94;
+	transform: none;
+}
+
+/*
+ * A dense save has far more stations than could ever be labelled. The dot carries no name; a wider
+ * invisible hit circle reveals it on hover, with a ring so the right dot is obvious.
+ */
+.stats-atlas__hit {
+	fill: transparent;
+	pointer-events: all;
+}
+
+.stats-atlas__ring {
+	fill: none;
+	stroke: var(--ui-text);
+	stroke-width: 1.2;
+	opacity: 0;
+	transition: opacity 140ms var(--ui-ease);
+}
+
+.stats-atlas__node:hover .stats-atlas__ring {
+	opacity: 0.7;
+}
+
+.stats-atlas__tip {
+	position: absolute;
+	z-index: 2;
+	max-width: 240px;
+	padding: 3px 8px;
+	border: 1px solid var(--ui-line);
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ui-bg) 88%, transparent);
+	color: var(--ui-text);
+	font-size: 11px;
+	line-height: 16px;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+	transform: translate(-50%, -100%);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.stats-atlas__empty {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	margin: 0;
+	padding: 24px;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+	text-align: center;
+}
+
+.stats-ledger {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-width: 0;
+}
+
+.stats-ledger__row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 7px 0;
+	border-top: 1px solid var(--ui-line);
+}
+
+.stats-ledger__row:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.stats-ledger__label {
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.stats-ledger__value {
+	color: var(--ui-text-2);
+	font-size: 20px;
+	line-height: 24px;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }
 
-.stats-tile__label {
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 16px;
-	font-weight: 400;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
+.stats-ledger__row.is-primary {
+	padding-bottom: 12px;
 }
 
-.stats-section {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-
-.stats-section__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px 16px;
-}
-
-.stats-section__title {
-	margin: 0;
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 16px;
+.stats-ledger__row.is-primary .stats-ledger__label {
+	color: var(--ui-text-2);
 	font-weight: 700;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
 }
 
-.stats-modes {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
+.stats-ledger__row.is-primary .stats-ledger__value {
+	color: var(--ui-accent-text);
+	font-size: 38px;
+	line-height: 42px;
+	letter-spacing: -0.02em;
 }
 
-.stats-mode {
+.stats-table {
+	width: 100%;
+	flex: 0 0 auto;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-variant-numeric: tabular-nums;
+}
+
+.stats-table th,
+.stats-table td {
+	padding: 0 10px;
+	text-align: left;
+	white-space: nowrap;
 	overflow: hidden;
-	border: 1px solid var(--ui-line);
-	border-radius: var(--ui-radius-md);
-	background: color-mix(in srgb, var(--ui-text) 2.5%, transparent);
+	text-overflow: ellipsis;
 }
 
-.stats-mode__header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 8px 16px;
-	padding: 12px 16px;
+.stats-table thead th {
+	padding-bottom: 7px;
 	border-bottom: 1px solid var(--ui-line);
-	background: var(--ui-accent-softer);
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 400;
 }
 
-.stats-mode__name {
-	margin: 0;
+.stats-table thead th.is-numeric {
+	text-align: right;
+}
+
+.stats-table tbody th {
 	color: var(--ui-text);
 	font-size: 13px;
 	line-height: 18px;
 	font-weight: 700;
 }
 
-.stats-counts {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 16px;
-	color: var(--ui-muted);
-	font-size: 12px;
+.stats-table tbody td {
+	height: 40px;
+	border-top: 1px solid var(--ui-line);
+	color: var(--ui-text-2);
+	font-size: 13px;
 	line-height: 18px;
 }
 
-.stats-count {
-	white-space: nowrap;
-}
-
-.stats-count b {
-	margin-right: 4px;
-	color: var(--ui-text);
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-}
-
-.stats-records {
-	display: flex;
-	flex-direction: column;
-	padding: 2px 16px;
-}
-
-.stats-record {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	padding: 8px 0;
-	border-top: 1px solid var(--ui-line);
-}
-
-.stats-record:first-child {
+.stats-table tbody tr:first-child th,
+.stats-table tbody tr:first-child td {
 	border-top: 0;
 }
 
-.stats-record__text {
-	min-width: 0;
+.stats-table td.is-numeric {
+	text-align: right;
+	color: var(--ui-text);
+	font-weight: 700;
+}
+
+.stats-table__record {
 	display: flex;
-	flex-direction: column;
-	gap: 1px;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+	min-width: 0;
 }
 
-.stats-record__label {
-	color: var(--ui-muted);
-	font-size: 11px;
-	line-height: 15px;
-}
-
-.stats-record__name {
+.stats-table__record-name {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--ui-text);
-	font-size: 13px;
-	line-height: 18px;
-	font-weight: 600;
-}
-
-.stats-record__value {
-	flex: 0 0 auto;
 	color: var(--ui-text-2);
 	font-size: 12px;
-	line-height: 18px;
-	font-variant-numeric: tabular-nums;
+	line-height: 16px;
+}
+
+.stats-table__record-value {
+	flex: 0 0 auto;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .stats-empty {
@@ -2675,6 +3105,16 @@ body[data-theme="light"] .button--filled {
 	font-size: 13px;
 	line-height: 19px;
 	text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stats-atlas__route,
+	.stats-atlas__station,
+	.stats-atlas__area,
+	.stats-atlas__scale,
+	.stats-atlas__ring {
+		transition: none !important;
+	}
 }
 
 .overlay-toast {
@@ -2751,6 +3191,105 @@ body[data-theme="light"] .button--filled {
 	line-height: 18px;
 }
 
+.overlay-toast__section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-top: 4px;
+}
+
+.overlay-toast__section + .overlay-toast__section {
+	margin-top: 6px;
+	padding-top: 12px;
+	border-top: 1px solid var(--ui-line);
+}
+
+.overlay-toast__section-title {
+	margin: 0;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 14px;
+	font-weight: 700;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+}
+
+.overlay-options {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+	gap: 8px;
+}
+
+.overlay-option {
+	appearance: none;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 46px;
+	padding: 9px 10px;
+	border: 1px solid var(--ui-line);
+	border-radius: 10px;
+	background: var(--ui-card);
+	color: var(--ui-text-2);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 160ms var(--ui-ease),
+		box-shadow 160ms var(--ui-ease),
+		background-color 160ms var(--ui-ease),
+		color 160ms var(--ui-ease);
+}
+
+.overlay-option:hover {
+	border-color: var(--ui-line-strong);
+	color: var(--ui-text);
+}
+
+.overlay-option[aria-pressed="true"] {
+	border-color: var(--ui-accent);
+	color: var(--ui-text);
+	background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-card));
+	box-shadow:
+		0 0 0 1px color-mix(in srgb, var(--ui-accent) 55%, transparent),
+		0 0 16px color-mix(in srgb, var(--ui-accent) 35%, transparent);
+}
+
+.overlay-option[aria-pressed="true"] .overlay-option__icon {
+	color: var(--ui-accent);
+}
+
+.overlay-option:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.overlay-option:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.overlay-option__icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--ui-muted);
+}
+
+.overlay-option__icon svg {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+
+.overlay-option__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .overlay-toast__more {
 	appearance: none;
 	margin-top: 4px;
@@ -2771,85 +3310,613 @@ body[data-theme="light"] .button--filled {
 	color: var(--ui-accent);
 }
 
+/*
+ * The train popover reads as one instrument: identity at the top, then the three readings an operator
+ * actually looks for (next stop, speed, where it is heading), then the quieter facts. Nothing in here
+ * clips a name; the facts list scrolls instead.
+ */
 .train-toast {
-	width: 286px;
+	width: 320px;
+	max-height: calc(100vh - 24px);
+	gap: 0;
+	padding: 14px 16px 12px;
+	/*
+	 * Opening the dispatch section makes the card taller. When that would run past the bottom of the
+	 * window the whole card glides up by exactly the overflow; `translate` composes with the open/close
+	 * `transform` instead of fighting it.
+	 */
+	translate: 0 var(--train-toast-shift, 0px);
+	transition:
+		opacity 180ms var(--ui-ease),
+		transform 180ms var(--ui-ease),
+		translate 260ms var(--ui-ease);
 }
 
-.train-toast__title {
+.train-toast__head {
 	display: flex;
-	align-items: center;
-	gap: 8px;
+	align-items: flex-start;
+	gap: 10px;
+	flex: 0 0 auto;
+}
+
+.train-toast__mark {
+	width: 8px;
+	height: 8px;
+	flex: 0 0 8px;
+	margin-top: 8px;
+	border-radius: 50%;
+	background: var(--ui-accent);
+}
+
+.train-toast__identity {
+	flex: 1 1 auto;
 	min-width: 0;
-	font-size: 15px;
 }
 
-.train-toast__title #train-toast-title {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.train-toast__name {
+	margin: 0;
+	color: var(--ui-text);
+	font-size: 18px;
+	line-height: 22px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
 }
 
-.train-toast__status {
+.train-toast__meta {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	padding: 2px 0 8px;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px;
+	margin: 4px 0 0;
+	min-width: 0;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+}
+
+.train-toast__meta-item {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* A separator that only exists between two real items, never as a leading dash. */
+.train-toast__meta-item::before {
+	content: "·";
+	margin-right: 6px;
+	color: var(--ui-line-strong);
 }
 
 .train-toast__chip {
-	padding: 3px 8px;
+	flex: 0 0 auto;
+	padding: 2px 7px;
 	border-radius: 999px;
-	background: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+	background: color-mix(in srgb, var(--ui-accent) 14%, transparent);
 	color: var(--ui-accent-text);
 	font-size: 11px;
-	line-height: 16px;
+	line-height: 15px;
 	font-weight: 700;
 }
 
-.train-toast__speed {
-	color: var(--ui-text-2);
+/* Doors and manual driving are the two states worth breaking the accent for. */
+.train-toast[data-status="doors"] .train-toast__chip,
+.train-toast[data-status="manual"] .train-toast__chip {
+	background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+	color: var(--ui-warning);
+}
+
+.train-toast[data-status="idle"] .train-toast__chip {
+	background: var(--ui-surface-input);
+	color: var(--ui-muted);
+}
+
+.train-toast[data-status="emergency-braking"] .train-toast__chip,
+.train-toast[data-status="emergency-hold"] .train-toast__chip {
+	background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+	color: var(--ui-danger);
+}
+
+.train-toast[data-status="held"] .train-toast__chip {
+	background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
+	color: var(--ui-warning);
+}
+
+.train-toast__run {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: start;
+	gap: 2px 16px;
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--ui-line);
+	flex: 0 0 auto;
+}
+
+.train-toast__label {
+	margin: 0;
+	color: var(--ui-muted);
 	font-size: 11px;
-	line-height: 16px;
+	line-height: 14px;
+	letter-spacing: 0.02em;
+}
+
+.train-toast__next {
+	margin: 3px 0 0;
+	color: var(--ui-text);
+	font-size: 19px;
+	line-height: 24px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	overflow-wrap: anywhere;
+}
+
+/* "No stop" is a placeholder, not a station name. */
+.train-toast__next[data-empty="true"] {
+	color: var(--ui-muted);
+	font-weight: 400;
+	font-size: 15px;
+	line-height: 24px;
+}
+
+.train-toast__readout--speed {
+	text-align: right;
+}
+
+.train-toast__speed {
+	display: flex;
+	align-items: baseline;
+	justify-content: flex-end;
+	gap: 4px;
+	margin: 1px 0 0;
 	font-variant-numeric: tabular-nums;
+	font-feature-settings: "tnum" 1;
+}
+
+.train-toast__speed #train-toast-speed {
+	color: var(--ui-text);
+	font-size: 22px;
+	line-height: 26px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+
+.train-toast__unit {
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 1;
+}
+
+/* Long station names drop one size step instead of turning the hero into a wall of text. */
+.train-toast__next[data-scale="compact"] {
+	font-size: 16px;
+	line-height: 21px;
+	letter-spacing: 0;
+}
+
+/*
+ * Direction is the one reading that is a relationship, not a value, so it is the one drawn as a line:
+ * an accent arrow that stays with the name it points at, however long that name runs.
+ */
+.train-toast__direction {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 14px 0 0;
+	flex: 0 0 auto;
+}
+
+.train-toast__leg--to {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+	margin: 0;
+	min-width: 0;
+	color: var(--ui-text);
+	font-size: 12px;
+	line-height: 17px;
+	font-weight: 700;
+}
+
+.train-toast__leg--to span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.train-toast__arrow {
+	width: 14px;
+	height: 14px;
+	flex: 0 0 14px;
+	margin-top: 1.5px;
+	fill: none;
+	stroke: var(--ui-accent-text);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
 .train-toast__facts {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 10px 14px;
-	margin: 0;
-	padding: 10px 0;
+	gap: 6px;
+	margin: 12px 0 0;
+	padding: 10px 0 0;
 	border-top: 1px solid var(--ui-line);
-	border-bottom: 1px solid var(--ui-line);
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ui-line-strong) transparent;
+}
+
+/*
+ * The dispatch row only exists while a command is active. It grows in instead of snapping the table
+ * down; the negative top margin cancels the list gap while it is collapsed.
+ */
+#train-toast-dispatch-row {
+	max-height: 0;
+	margin-top: -6px;
+	overflow: hidden;
+	opacity: 0;
+	transition:
+		max-height 220ms var(--ui-ease),
+		margin-top 220ms var(--ui-ease),
+		opacity 160ms var(--ui-ease);
+}
+
+#train-toast-dispatch-row[data-open="true"] {
+	max-height: 40px;
+	margin-top: 0;
+	opacity: 1;
+}
+
+.train-toast__facts::-webkit-scrollbar {
+	width: 6px;
+}
+
+.train-toast__facts::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.train-toast__facts::-webkit-scrollbar-thumb {
+	border-radius: var(--ui-radius-pill);
+	background-color: var(--ui-line-strong);
 }
 
 .train-toast__facts div {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
 	min-width: 0;
 }
 
 .train-toast__facts dt {
+	flex: 0 0 56px;
 	color: var(--ui-muted);
 	font-size: 11px;
-	line-height: 15px;
-	font-weight: 500;
-	letter-spacing: 0;
-	text-transform: none;
+	line-height: 16px;
+	font-weight: 400;
 }
 
 .train-toast__facts dd {
-	margin: 2px 0 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--ui-text);
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	color: var(--ui-text-2);
 	font-size: 12px;
 	line-height: 16px;
+	overflow-wrap: anywhere;
 }
 
+.train-toast__actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 12px;
+	flex: 0 0 auto;
+}
+
+/*
+ * The track action keeps the small-button shape used everywhere else: a rounded rectangle sitting at its
+ * content width, not a capsule stretched across the whole card.
+ */
 .train-toast__action {
+	width: auto;
+	min-width: 0;
+	margin-top: 0;
+	flex: 0 0 auto;
+	border-radius: 8px;
+}
+
+/* The dispatch toggle opens a section, so it stays quieter than the action next to it. */
+.train-toast__dispatch-toggle {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	margin-left: auto;
+	min-height: 32px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--ui-surface-input);
+	color: var(--ui-text-2);
+	font: inherit;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color var(--ui-fast) var(--ui-ease),
+		color var(--ui-fast) var(--ui-ease);
+}
+
+.train-toast__dispatch-toggle:hover {
+	background: var(--ui-line);
+	color: var(--ui-text);
+}
+
+.train-toast__dispatch-toggle[aria-expanded="true"] {
+	background: var(--ui-accent-softer);
+	color: var(--ui-accent-text);
+}
+
+.train-toast__dispatch-toggle:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.train-toast__chevron {
+	width: 12px;
+	height: 12px;
+	flex: 0 0 12px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform 220ms var(--ui-ease);
+}
+
+.train-toast__dispatch-toggle[aria-expanded="true"] .train-toast__chevron {
+	transform: rotate(180deg);
+}
+
+/*
+ * The section opens by height: the body is clipped while the row animates, then released so the hold
+ * control's "no" shake is not cut off at the card edge.
+ */
+.train-toast__dispatch {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	flex: 0 0 auto;
+	transition:
+		grid-template-rows 300ms var(--ui-ease),
+		opacity 200ms var(--ui-ease);
+}
+
+.train-toast__dispatch[data-open="true"] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+.train-toast__dispatch.is-instant {
+	transition: none;
+}
+
+.train-toast__dispatch-inner {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.train-toast__dispatch[data-open="true"][data-settled="true"] .train-toast__dispatch-inner {
+	overflow: visible;
+}
+
+.train-toast__dispatch-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	/* The gap lives inside the row so the section's height is exactly what the shift calculation measures. */
+	padding-top: 10px;
+}
+
+/*
+ * Hold to confirm. The fill sweeps in from the left and the label flips colour exactly at its edge, so the
+ * gesture is the confirmation: a tap does nothing and there is no second dialog to dismiss. Letting go
+ * early springs the fill back and shakes the control "no"; a completed hold collapses into a check and
+ * then expands into whichever action is available next. It uses the reserved status hues rather than a
+ * second accent: danger while stopping, success while a resume is available.
+ */
+@property --train-hold {
+	syntax: "<number>";
+	/* Inherited for the same reason as --stop-hold: the fill and the inverted label are children. */
+	inherits: true;
+	initial-value: 0;
+}
+
+.train-hold {
+	--hold-hue: var(--ui-danger);
+	position: relative;
+	appearance: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
 	width: 100%;
-	margin-top: 8px;
+	min-height: 40px;
+	padding: 0;
+	border: 0;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--hold-hue) 12%, transparent);
+	color: var(--hold-hue);
+	font: inherit;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	overflow: hidden;
+	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	will-change: width, transform;
+	transition:
+		background-color 200ms var(--ui-ease),
+		color 200ms var(--ui-ease);
+}
+
+.train-hold[data-mode="resume"] {
+	--hold-hue: var(--ui-success);
+}
+
+.train-hold:hover:not(:disabled):not([data-state="done"]) {
+	background: color-mix(in srgb, var(--hold-hue) 18%, transparent);
+}
+
+/* The confirmation beat owns the whole surface: solid success, with the check drawn on top of it. */
+.train-hold[data-state="done"] {
+	background: var(--ui-success);
+	color: var(--ui-accent-ink);
+}
+
+.train-hold:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.train-hold[data-state="pending"] {
+	cursor: progress;
+}
+
+.train-hold:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.train-hold__fill {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: calc(var(--train-hold, 0) * 100%);
+	border-radius: inherit;
+	/* A square leading edge reads as a progress fill; rounded corners made it look like a second pill. */
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+	background: var(--hold-hue);
+	pointer-events: none;
+}
+
+.train-hold__face {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 0 14px;
+	white-space: nowrap;
+	pointer-events: none;
+	transition: opacity 180ms var(--ui-ease), filter 180ms var(--ui-ease);
+}
+
+/* The label only turns to on-status ink where the fill has already reached. */
+.train-hold__face--top {
+	color: var(--ui-accent-ink);
+	clip-path: inset(0 calc((1 - var(--train-hold, 0)) * 100%) 0 0);
+}
+
+.train-hold__text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.train-hold[data-state="done"] .train-hold__face {
+	opacity: 0;
+	filter: blur(4px);
+}
+
+/*
+ * Coming back from the check the control is still a narrow square for a moment; letting the label fade in
+ * immediately would show it clipped by the shrinking edge.
+ */
+.train-hold[data-state="idle"] .train-hold__face {
+	transition-delay: 160ms;
+}
+
+.train-hold[data-state="done"] .train-hold__fill {
+	opacity: 0;
+	transition: opacity 120ms var(--ui-ease);
+}
+
+.train-hold__icon {
+	width: 10px;
+	height: 10px;
+	flex: 0 0 10px;
+	border-radius: 2px;
+	background: currentColor;
+}
+
+.train-hold[data-mode="resume"] .train-hold__icon {
+	border-radius: 0;
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.train-hold__check {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 20px;
+	height: 20px;
+	margin: -10px 0 0 -10px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 120ms var(--ui-ease);
+}
+
+.train-hold__check path {
+	stroke-dasharray: 20;
+	stroke-dashoffset: 20;
+}
+
+.train-hold[data-state="done"] .train-hold__check {
+	opacity: 1;
+	transition: opacity 100ms var(--ui-ease) 120ms;
+}
+
+.train-hold[data-state="done"] .train-hold__check path {
+	stroke-dashoffset: 0;
+	transition: stroke-dashoffset 450ms cubic-bezier(0.65, 0, 0.35, 1) 160ms;
+}
+
+.train-toast__dispatch-hint {
+	margin: 0;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 15px;
+	text-align: center;
+}
+
+#train-toast-dispatch-row dd[data-tone="alert"] {
+	color: var(--ui-danger);
+}
+
+#train-toast-dispatch-row dd[data-tone="warning"] {
+	color: var(--ui-warning);
+}
+
+/* A near-white route colour would disappear on the light glass, exactly like the list swatches. */
+body[data-theme="light"] .train-toast__mark {
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 
 .train-banner {
@@ -2874,6 +3941,12 @@ body[data-theme="light"] .button--filled {
 	opacity: 0;
 	transform: translate(-50%, -6px);
 	transition: opacity 200ms var(--ui-ease), transform 200ms var(--ui-ease);
+}
+
+.train-banner[data-tone="error"] {
+	border-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
+	background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-card));
+	color: var(--ui-danger);
 }
 
 .train-banner.is-visible {
@@ -2920,17 +3993,61 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.stats__body {
-		padding: 16px;
-		gap: 16px;
+		padding: 14px 16px 16px;
+		gap: 14px;
 	}
 
-	.stats-tile {
-		padding: 12px 14px;
+	/* The content is shorter than the screen; let the panel end where it ends. */
+	.stats {
+		height: auto;
+		max-height: calc(100vh - 24px);
 	}
 
-	.stats-tile__value {
+	.stats-hero {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 14px;
+	}
+
+	.stats-atlas {
+		height: 200px;
+	}
+
+	.stats-ledger {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0 14px;
+	}
+
+	.stats-ledger__row {
+		padding: 5px 0;
+	}
+
+	.stats-ledger__row.is-primary {
+		padding-bottom: 5px;
+	}
+
+	.stats-ledger__row.is-primary .stats-ledger__value {
 		font-size: 22px;
-		line-height: 28px;
+		line-height: 26px;
+	}
+
+	.stats-ledger__value {
+		font-size: 16px;
+		line-height: 20px;
+	}
+
+	/* The two record columns would squeeze the counts into nothing; the atlas already carries them. */
+	.stats-table {
+		table-layout: auto;
+	}
+
+	.stats-table col {
+		width: auto !important;
+	}
+
+	.stats-table thead th.is-record,
+	.stats-table td.is-record {
+		display: none;
 	}
 
 	.settings__row {
@@ -2983,10 +4100,6 @@ body[data-theme="light"] .button--filled {
 		gap: 16px;
 	}
 
-	.topbar__title {
-		font-size: 14px;
-	}
-
 	.topbar__world {
 		display: none;
 	}
@@ -3010,14 +4123,15 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.sidebar__filters {
-		padding: 16px 16px 0;
+		padding: 12px 16px 0;
 	}
 
 	.sidebar__search {
-		margin: 16px 16px 0;
+		margin: 0;
 	}
 
 	.sidebar__list {
+		margin-top: 16px;
 		padding: 0 8px 16px;
 	}
 
@@ -3055,11 +4169,6 @@ body[data-theme="light"] .button--filled {
 
 	.topbar__brand {
 		gap: 8px;
-	}
-
-	.topbar__title {
-		font-size: 13px;
-		line-height: 18px;
 	}
 
 	.badge--muted {
@@ -3116,16 +4225,17 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.sidebar__filters {
-		padding: 16px 16px 0;
+		padding: 12px 16px 0;
 	}
 
 	.sidebar__search {
-		margin: 16px 16px 0;
-		height: 48px;
+		margin: 0;
+		height: 40px;
 	}
 
 	.sidebar__list {
-		margin-top: 8px;
+		margin-top: 0;
+		margin-top: 16px;
 		padding: 0 8px 16px;
 	}
 
@@ -3149,7 +4259,7 @@ body[data-theme="light"] .button--filled {
 	}
 
 	.row__summary {
-		font-size: 10.5px;
+		font-size: 11px;
 	}
 
 	.map-controls {
@@ -3183,10 +4293,6 @@ body[data-theme="light"] .button--filled {
 }
 
 @media (max-width: 380px) {
-	.topbar__title {
-		max-width: 92px;
-	}
-
 	#status-badge [data-i18n] {
 		display: none;
 	}
@@ -3211,14 +4317,731 @@ body[data-theme="light"] .button--filled {
 	.edit-card,
 	.badge__dot,
 	.icon-button.is-busy svg,
-	.map-controls .icon-button.is-loading {
+	.map-controls .icon-button.is-loading,
+	.sidebar__search,
+	.search__trigger,
+	.search__field {
 		animation: none !important;
 		transition: none !important;
+	}
+
+	.sidebar__search[data-pressed="true"] {
+		transform: none;
 	}
 
 	*,
 	*::before,
 	*::after {
 		scroll-behavior: auto !important;
+	}
+}
+
+/* ---------------------------------------------------------- route stop table */
+/*
+ * The stop table lives inside the route card, so it borrows the card's field styles and only adds what is
+ * specific to it: the section header, the rows, the picker, and the drag states. Rows are flat at rest, like
+ * the sidebar's, and only lift their border while open.
+ */
+
+.stops {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.stops__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-top: 16px;
+	border-top: 1px solid var(--ui-line);
+}
+
+.stops__title {
+	margin: 0;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.stops__count {
+	display: inline-block;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+	font-variant-numeric: tabular-nums;
+}
+
+.stops__count.is-bumped {
+	animation: stops-count-bump 320ms var(--ui-ease);
+}
+
+.stops__tools {
+	display: flex;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.stops__tool {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--ui-muted);
+	cursor: pointer;
+	transition:
+		background-color 150ms var(--ui-ease),
+		color 150ms var(--ui-ease);
+}
+
+.stops__tool svg {
+	width: 18px;
+	height: 18px;
+	fill: currentColor;
+}
+
+.stops__tool:hover:not(:disabled) {
+	background: var(--ui-surface-input);
+	color: var(--ui-text);
+}
+
+.stops__tool.is-active {
+	background: var(--ui-accent-soft);
+	color: var(--ui-accent-text);
+}
+
+.stops__tool:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.stops__tool:focus-visible,
+.stops__option:focus-visible,
+.stop__grip:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.stops__hint {
+	margin: 0;
+	padding: 6px 10px;
+	border-radius: 8px;
+	background: var(--ui-accent-softer);
+	color: var(--ui-accent-text);
+	font-size: 11px;
+	line-height: 16px;
+	animation: stops-hint-in 180ms var(--ui-ease);
+}
+
+.stops__hint[data-tone="warn"] {
+	background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+	color: var(--ui-warning);
+}
+
+.stops__picker {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px;
+	border: 1px solid var(--ui-line);
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--ui-text) 3.5%, transparent);
+	animation: stops-picker-in 180ms var(--ui-ease);
+}
+
+.stops__search {
+	width: 100%;
+	height: 36px;
+	padding: 0 12px;
+	border: 1px solid var(--ui-line);
+	border-radius: var(--ui-radius-pill);
+	background: var(--ui-surface-solid);
+	color: var(--ui-text);
+	font: inherit;
+	font-size: 13px;
+	line-height: 36px;
+}
+
+.stops__search:focus {
+	border-color: var(--ui-accent-border);
+	outline: none;
+}
+
+.stops__options {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 216px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ui-line-strong) transparent;
+}
+
+.stops__option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--ui-text);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.stops__option:hover:not(:disabled) {
+	background: var(--ui-surface-input);
+}
+
+.stops__option-text {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+}
+
+.stops__option-station {
+	overflow: hidden;
+	font-size: 13px;
+	line-height: 18px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.stops__option-platform {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--ui-line);
+	border-radius: var(--ui-radius-pill);
+	background: var(--ui-surface-input);
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	font-variant-numeric: tabular-nums;
+}
+
+.stops__option-count {
+	flex: none;
+	color: var(--ui-accent-text);
+	font-size: 11px;
+	line-height: 16px;
+	font-variant-numeric: tabular-nums;
+}
+
+.stops__option-plus {
+	flex: none;
+	fill: var(--ui-muted);
+	transition: fill 150ms var(--ui-ease);
+}
+
+.stops__option:hover .stops__option-plus,
+.stops__option.is-added .stops__option-plus {
+	fill: var(--ui-accent-text);
+}
+
+.stops__option.is-added {
+	animation: stops-option-added 620ms var(--ui-ease);
+}
+
+.stops__picker-empty {
+	margin: 0;
+	padding: 8px;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.stops__list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.stops__empty {
+	margin: 0;
+	color: var(--ui-muted);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.stop {
+	border: 1px solid var(--ui-line);
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--ui-text) 3.5%, transparent);
+	overflow: hidden;
+	transition:
+		transform 160ms var(--ui-ease),
+		border-color 180ms var(--ui-ease),
+		background-color 180ms var(--ui-ease),
+		opacity 160ms var(--ui-ease);
+}
+
+.stop[data-open="true"] {
+	border-color: var(--ui-accent-border);
+	background: var(--ui-accent-softer);
+}
+
+.stops[data-dragging="true"] .stop {
+	transition: transform 160ms var(--ui-ease);
+}
+
+.stop[data-entering="true"] {
+	animation: stop-row-in 320ms var(--ui-ease) both;
+}
+
+.stop.stop--leaving {
+	animation: stop-row-out 180ms var(--ui-ease) forwards;
+	pointer-events: none;
+}
+
+/*
+ * The floating copy is the row while a drag is in progress, so the original must be fully invisible: leaving it
+ * at a low opacity made the two copies stack and read as a ghost image behind the one under the cursor.
+ */
+.stop.stop--dragging {
+	opacity: 0;
+}
+
+.stop.stop--moved {
+	animation: stop-row-moved 700ms var(--ui-ease);
+}
+
+.stop__row {
+	position: relative;
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	align-items: stretch;
+}
+
+.stop__grip {
+	display: grid;
+	place-items: center;
+	color: var(--ui-muted);
+	opacity: 0.55;
+	cursor: grab;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.stop__grip svg {
+	fill: currentColor;
+}
+
+.stop__grip:hover {
+	opacity: 1;
+}
+
+.stop__row:active .stop__grip {
+	cursor: grabbing;
+}
+
+body.is-dragging-stop {
+	-webkit-user-select: none;
+	user-select: none;
+	cursor: grabbing;
+}
+
+.stop__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 8px 6px 0;
+	border: 0;
+	background: transparent;
+	color: var(--ui-text);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.stop__head:hover {
+	background: var(--ui-surface-input);
+}
+
+.stop__head:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: -2px;
+}
+
+.stop__index {
+	flex: none;
+	width: 18px;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.stop__text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1;
+	min-width: 0;
+	/* Space for the delete target between the text and the chevron. */
+	padding-right: 34px;
+}
+
+.stop__line {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.stop__name {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ui-text);
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 700;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.stop__name[data-unknown="true"] {
+	color: var(--ui-danger);
+	font-weight: 400;
+}
+
+.stop__platform {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--ui-line);
+	border-radius: var(--ui-radius-pill);
+	background: var(--ui-surface-input);
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The summary is an accordion rather than a hidden line: switching a per-stop option on has to grow the row
+ * over a couple of frames, otherwise the list jumps down by one text line under the pointer.
+ */
+.stop__note {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+}
+
+.stops[data-ready="true"] .stop__note {
+	transition:
+		grid-template-rows 200ms var(--ui-ease),
+		opacity 160ms var(--ui-ease);
+}
+
+.stop__note[data-visible="true"] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+.stop__summary {
+	min-height: 0;
+	overflow: hidden;
+	color: var(--ui-muted);
+	font-size: 11px;
+	line-height: 16px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/*
+ * Delete without expanding, and without a destructive one-click. The button is a circle whose pie fill counts
+ * the half second it has been held; letting go early rewinds it through a registered custom property, so the
+ * progress is a real transition instead of a snap.
+ */
+@property --stop-hold {
+	syntax: "<number>";
+	/*
+	 * Inherited on purpose: the pie is a child element, and a non-inherited registered property would make the
+	 * gradient read the initial 0 forever - which is exactly how the pie ended up permanently empty.
+	 */
+	inherits: true;
+	initial-value: 0;
+}
+
+.stop__delete {
+	position: absolute;
+	top: 50%;
+	right: 32px;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--ui-danger);
+	opacity: 0.75;
+	/*
+	 * One tint plus one deeper red, no third layer: the hover tint is the button's background for the whole
+	 * hold, and the only thing that changes is the pie drawn on top of it. The pie is semi-transparent so it
+	 * reads as "more red" over that tint in both themes without turning the circle into a dark disc.
+	 */
+	--stop-delete-confirm: rgba(198, 40, 40, 0.7);
+	transform: translateY(-50%);
+	cursor: pointer;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	--stop-hold: 0;
+	transition:
+		--stop-hold 180ms var(--ui-ease),
+		opacity 150ms var(--ui-ease),
+		background-color 150ms var(--ui-ease),
+		color 150ms var(--ui-ease);
+}
+
+.stop__delete:hover,
+.stop__delete:focus-visible,
+.stop:focus-within .stop__delete {
+	opacity: 1;
+	background: color-mix(in srgb, var(--ui-danger) 18%, transparent);
+	color: var(--ui-danger);
+}
+
+.stop__delete:focus-visible {
+	outline: 2px solid var(--ui-accent);
+	outline-offset: 2px;
+}
+
+.stop__delete.is-holding {
+	/* The hover tint stays exactly as it is; only the icon colour adapts to the red filling under it. */
+	transition: none;
+	background: color-mix(in srgb, var(--ui-danger) 18%, transparent);
+	color: var(--ui-text);
+}
+
+.stop__delete-pie {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	/* No `from`: a conic gradient already starts at twelve o'clock and runs clockwise. */
+	background: conic-gradient(var(--stop-delete-confirm) calc(var(--stop-hold) * 360deg), transparent 0);
+	pointer-events: none;
+}
+
+.stop__delete svg {
+	position: relative;
+	width: 16px;
+	height: 16px;
+	fill: currentColor;
+}
+
+.stop__chevron {
+	flex: none;
+	fill: var(--ui-muted);
+	transition: transform 200ms var(--ui-ease);
+}
+
+.stop[data-open="true"] .stop__chevron {
+	transform: rotate(180deg);
+}
+
+.stop__body {
+	display: grid;
+	grid-template-rows: 0fr;
+	transition: grid-template-rows 260ms var(--ui-ease);
+}
+
+.stop__body[data-open="true"] {
+	grid-template-rows: 1fr;
+}
+
+.stop__body-inner {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.stop__fields {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 8px 12px 0 32px;
+}
+
+.stop__time .edit-field__input {
+	max-width: 168px;
+}
+
+.stop__time .edit-field__input[data-invalid="true"] {
+	border-color: var(--ui-danger);
+}
+
+.stop__actions {
+	display: flex;
+	justify-content: flex-end;
+	padding: 8px 12px 12px 32px;
+}
+
+.stop__remove {
+	color: var(--ui-danger);
+}
+
+.stop__remove:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+}
+
+/* The floating copy that follows the pointer while a row is dragged. */
+.stop-ghost {
+	position: fixed;
+	z-index: 80;
+	margin: 0;
+	border-color: var(--ui-line-strong);
+	background: var(--ui-surface-solid);
+	box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+	pointer-events: none;
+	will-change: transform;
+}
+
+.stop-ghost .stop__body {
+	display: none;
+}
+
+@keyframes stops-count-bump {
+	0% {
+		transform: scale(1);
+	}
+	40% {
+		transform: scale(1.2);
+		color: var(--ui-accent-text);
+	}
+	100% {
+		transform: scale(1);
+	}
+}
+
+@keyframes stops-hint-in {
+	from {
+		opacity: 0;
+		transform: translateY(-2px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes stops-picker-in {
+	from {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes stops-option-added {
+	0% {
+		background-color: var(--ui-accent-soft);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+@keyframes stop-row-in {
+	0% {
+		opacity: 0;
+		transform: translateY(-6px) scale(0.985);
+		background-color: var(--ui-accent-soft);
+	}
+	60% {
+		opacity: 1;
+		transform: none;
+		background-color: var(--ui-accent-soft);
+	}
+	100% {
+		opacity: 1;
+		transform: none;
+		background-color: transparent;
+	}
+}
+
+@keyframes stop-row-out {
+	to {
+		opacity: 0;
+		transform: scale(0.96) translateY(-2px);
+	}
+}
+
+@keyframes stop-row-moved {
+	0% {
+		background-color: var(--ui-accent-soft);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+@media (pointer: coarse) {
+	.stop__row {
+		grid-template-columns: 32px minmax(0, 1fr);
+	}
+
+	.stop__fields {
+		padding-left: 32px;
+	}
+
+	/* A finger cannot hover, so the delete target keeps a little more presence there. */
+	.stop__delete {
+		opacity: 0.6;
+	}
+
+	/* A hold target is easy to miss on glass; give the thumb a full 44px. */
+	.train-hold {
+		min-height: 44px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stop,
+	.stop__body,
+	.stop__note,
+	.stop__delete,
+	.stop__chevron,
+	.stops__hint,
+	.stops__picker,
+	.stops__count,
+	.stops__option.is-added,
+	.stops__option-plus {
+		animation: none !important;
+		transition: none !important;
+	}
+
+	/* The fill still has to show progress; only the decorative motion stops. */
+	.train-toast,
+	#train-toast-dispatch-row,
+	.train-toast__dispatch,
+	.train-toast__chevron,
+	.train-hold__face,
+	.train-hold__fill,
+	.train-hold__check,
+	.train-hold__check path {
+		transition: none !important;
 	}
 }

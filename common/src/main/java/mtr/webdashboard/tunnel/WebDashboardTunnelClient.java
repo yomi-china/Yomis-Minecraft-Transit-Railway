@@ -3,6 +3,8 @@ package mtr.webdashboard.tunnel;
 import io.netty.buffer.Unpooled;
 import mtr.RegistryClient;
 import mtr.packet.IPacket;
+import mtr.webdashboard.WebDashboardErrorCode;
+import mtr.webdashboard.WebDashboardLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 
@@ -101,7 +103,7 @@ public final class WebDashboardTunnelClient {
 				}
 			}
 		} catch (Throwable t) {
-			System.out.println("[MTR-WebDashboard] Ignored a malformed tunnel packet: " + t);
+			WebDashboardLog.warn(WebDashboardErrorCode.TUNNEL_RESET, "ignored a malformed tunnel packet", t);
 		}
 	}
 
@@ -132,7 +134,7 @@ public final class WebDashboardTunnelClient {
 				WebDashboardLocalProxy.stop();
 			}
 		} catch (Throwable t) {
-			System.out.println("[MTR-WebDashboard] Tunnel housekeeping failed: " + t);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL, "tunnel housekeeping failed", t);
 		}
 	}
 
@@ -154,14 +156,6 @@ public final class WebDashboardTunnelClient {
 		for (final ClientApiStream stream : streams) {
 			stream.abort(reason);
 		}
-	}
-
-	public static int getActiveStreamCount() {
-		return STREAMS.size();
-	}
-
-	public static String getLoginUrl(String token) {
-		return WebDashboardLocalProxy.getLoginUrl(token);
 	}
 
 	static void remove(int streamId) {

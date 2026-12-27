@@ -10,6 +10,7 @@
 		"EntitySetOldPosAndRotMixin",
 		"EntitySpawnMixin",
 		"GameRendererMixin",
+		"HudRenderTailMixin",
 		"PlayerRendererOffsetMixin",
 		"UnknownPacketMixin"
 	],

@@ -6,6 +6,7 @@ import mtr.data.NameColorDataBase;
 import mtr.data.Platform;
 import mtr.data.RailwayData;
 import mtr.data.RailwayDataLoggingModule;
+import mtr.data.Route;
 import mtr.data.Siding;
 import mtr.data.Station;
 import mtr.packet.DataUpdateBroadcast;
@@ -54,6 +55,7 @@ public final class WebDashboardEdits {
 		public JsonObject toJson() {
 			final JsonObject json = new JsonObject();
 			json.addProperty("error", error);
+			json.addProperty("code", WebDashboardErrorCode.of(error));
 			json.addProperty("message", getMessage());
 			if (field != null) {
 				json.addProperty("field", field);
@@ -88,7 +90,7 @@ public final class WebDashboardEdits {
 			throw new EditFailure(503, "web_editor_offline", "The account that signed in is no longer in the game, so this change cannot be recorded");
 		}
 
-		final Level world = editor.level;
+			final Level world = editor.level;
 		final RailwayData railwayData = RailwayData.getInstance(world);
 		if (railwayData == null) {
 			throw new EditFailure(503, "no_server", "This world has no railway data loaded");
@@ -108,7 +110,8 @@ public final class WebDashboardEdits {
 		} catch (FieldException e) {
 			throw new EditFailure(400, "invalid_field", e.getMessage(), e.getField(), WebDashboardFields.acceptedFields(kind));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Failed to apply a " + kind + " edit to " + objectId + ": " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"failed to apply a " + kind + " edit to " + objectId, e);
 			throw new EditFailure(500, "edit_failed", "The server could not apply that change");
 		}
 
@@ -119,7 +122,8 @@ public final class WebDashboardEdits {
 		try {
 			railwayData.railwayDataLoggingModule.addEvent(editor, object.getClass(), object.id, object.name, before, RailwayDataLoggingModule.getData(object));
 		} catch (Exception e) {
-			System.out.println("[MTR-WebDashboard] Could not write an audit record for a " + kind + " edit: " + e);
+			WebDashboardLog.error(WebDashboardErrorCode.INTERNAL,
+					"could not write the audit record for a " + kind + " edit", e);
 			warnings.add("the change was applied but could not be written to the audit log");
 		}
 
@@ -133,9 +137,11 @@ public final class WebDashboardEdits {
 
 		final JsonObject objectJson;
 		if (object instanceof Platform platform) {
-			objectJson = WebDashboardDataService.platformJson(platform, railwayData.dataCache);
+			objectJson = WebDashboardDataService.platformJson(platform, railwayData.dataCache, railwayData.getRailsMap());
 		} else if (object instanceof Siding siding) {
 			objectJson = WebDashboardDataService.sidingJson(siding, railwayData.dataCache);
+		} else if (object instanceof Route route) {
+			objectJson = WebDashboardDataService.routeJson(route, railwayData.dataCache);
 		} else {
 			objectJson = new JsonObject();
 			objectJson.addProperty("id", String.valueOf(object.id));

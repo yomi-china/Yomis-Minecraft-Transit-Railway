@@ -1,6 +1,5 @@
 package mtr.screen;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import mtr.client.ClientData;
 import mtr.client.IDrawing;
@@ -12,7 +11,7 @@ import mtr.mappings.Text;
 import mtr.mappings.UtilitiesClient;
 import mtr.packet.PacketTrainDataGuiClient;
 import net.minecraft.Util;
-import net.minecraft.client.gui.GuiComponent;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
@@ -65,12 +64,13 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 	private static final int PAD = 14;
 	private static final int EXIT_PANELS_START = 96;
 	private static final int RIGHT_PADDING = 10;
+	private static final int MAX_EXIT_CODE_LENGTH = 8;
 
 	public EditStationScreen(Station station, DashboardScreen dashboardScreen) {
 		super(station, dashboardScreen, "gui.mtr.station_name", "gui.mtr.station_color");
 		textFieldZone = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.INTEGER, "", DashboardScreen.MAX_COLOR_ZONE_LENGTH);
-		textFieldExitParentLetter = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.LETTER, "A", 1);
-		textFieldExitParentNumber = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_INTEGER, "1", 2);
+		textFieldExitParentLetter = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.EXIT_CODE, "A", MAX_EXIT_CODE_LENGTH);
+		textFieldExitParentNumber = new WidgetBetterTextField(WidgetBetterTextField.TextFieldFilter.POSITIVE_INTEGER, "1", MAX_EXIT_CODE_LENGTH);
 		textFieldExitDestination = new WidgetBetterTextField("");
 		buttonAddExitParent = UtilitiesClient.newButton(Text.translatable("gui.mtr.add_exit"), button -> checkClickDelay(() -> changeEditingExit("", -1)));
 		buttonDoneExitParent = UtilitiesClient.newButton(Text.translatable("gui.done"), button -> checkClickDelay(this::onDoneExitParent));
@@ -88,10 +88,12 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 		setPositionsAndInit(0, width / 2, width / 4 * 3);
 
 		final int yFields = HEADER_H + 20;
-		IDrawing.setPositionAndWidth(textFieldName, 0 + TEXT_FIELD_PADDING / 2, yFields, width / 2 - TEXT_FIELD_PADDING);
+		IDrawing.setPositionAndWidth(textFieldName, TEXT_FIELD_PADDING / 2, yFields, width / 2 - TEXT_FIELD_PADDING);
 		IDrawing.setPositionAndWidth(colorSelector, width / 2 + TEXT_FIELD_PADDING / 2, yFields, width / 4 - TEXT_FIELD_PADDING);
 
-		IDrawing.setPositionAndWidth(textFieldZone, width / 4 * 3 + TEXT_FIELD_PADDING / 2, yFields, width / 4 - TEXT_FIELD_PADDING);
+		final int zoneX = width / 4 * 3 + TEXT_FIELD_PADDING / 2;
+		final int zoneW = width / 4 - TEXT_FIELD_PADDING;
+		IDrawing.setPositionAndWidth(textFieldZone, zoneX, yFields, zoneW);
 
 		final int yExitText = height - SQUARE_SIZE * 2 - TEXT_FIELD_PADDING / 2;
 		IDrawing.setPositionAndWidth(textFieldExitParentLetter, TEXT_FIELD_PADDING / 2, yExitText, width / 4 - TEXT_FIELD_PADDING);
@@ -157,11 +159,10 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 	}
 
 	@Override
-	public void render(PoseStack poseStack, int mouseX, int mouseY, float delta) {
+	public void render(PoseStack matrices, int mouseX, int mouseY, float delta) {
 		fangsuLayoutAnchor(50);
 		fangsuLayoutAnchor(56);
-		fill(poseStack, 0, 0, width, height, 0xE6101010);
-
+		Gui.fill(matrices, 0, 0, width, height, 0xE6101010);
 		final int currentColor = colorSelector.getColor();
 		final float elapsed = (Util.getMillis() - startTime) / 1000f;
 		final float animT = Math.min(1, elapsed / 0.3f);
@@ -202,14 +203,7 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 
 			float xOff = maxTopWidth + routeScrollVisual;
 
-			final double guiScale = minecraft.getWindow().getGuiScale();
-			final int screenHeight = minecraft.getWindow().getGuiScaledHeight();
-			RenderSystem.enableScissor(
-					(int) (maxTopWidth * guiScale),
-					(int) ((screenHeight - HEADER_H) * guiScale),
-					(int) (width * guiScale),
-					(int) (HEADER_H * guiScale)
-			);
+			Gui.enableScissor(maxTopWidth, 0, width, HEADER_H);
 
 			for (int i = 0; i < stationRoutes.size(); i++) {
 				final Route route = stationRoutes.get(i);
@@ -220,7 +214,7 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 				final int fillColor = (bgColor & 0x00FFFFFF) | 0xD0000000;
 
 				final int rectBottom = HEADER_H - ROUTE_RECT_PAD_Y;
-				fill(poseStack, (int) xOff, ROUTE_RECT_PAD_Y, (int) (xOff + rectW), rectBottom, fillColor);
+				Gui.fill(matrices, (int) xOff, ROUTE_RECT_PAD_Y, (int) (xOff + rectW), rectBottom, fillColor);
 
 				final List<String> lines = routeNames.get(i);
 				final int totalTextH = lines.size() * ROUTE_LINE_HEIGHT;
@@ -231,56 +225,51 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 					final int textX = (int) (xOff + (rectW - textW) / 2);
 					if (li > 0) {
 						final float scale = 0.75f;
-						poseStack.pushPose();
-						poseStack.translate(textX, lineY, 0);
-						poseStack.scale(scale, scale, 1);
-						font.drawShadow(poseStack, text, 0, 0, txtColor);
-						poseStack.popPose();
+						matrices.pushPose();
+						matrices.translate(textX, lineY, 0);
+						matrices.scale(scale, scale, 1);
+						font.drawShadow(matrices, text, 0, 0, txtColor);
+						matrices.popPose();
 						lineY += (int) (ROUTE_LINE_HEIGHT * scale);
 					} else {
-						font.drawShadow(poseStack, text, textX, lineY, txtColor);
+						font.drawShadow(matrices, text, textX, lineY, txtColor);
 						lineY += ROUTE_LINE_HEIGHT;
 					}
 				}
 				xOff += rectW + ROUTE_RECT_GAP;
 			}
 
-			RenderSystem.disableScissor();
+			Gui.disableScissor();
 		}
 
 		if (currentTopWidth > 0) {
 			final int solidColor = currentColor | 0xFF000000;
-			fill(poseStack, 0, 0, currentTopWidth, HEADER_H, solidColor);
+			Gui.fill(matrices, 0, 0, currentTopWidth, HEADER_H, solidColor);
 		}
 
 		final int textColor = isColorLight(currentColor) ? 0xFF000000 : 0xFFFFFFFF;
-		font.drawShadow(poseStack, Text.translatable("gui.mtr.station_name"), PAD, 6,
+		font.drawShadow(matrices, Text.translatable("gui.mtr.station_name"), PAD, 6,
 				(textColor & 0x00FFFFFF) | 0x80000000);
-		font.drawShadow(poseStack, data.name, PAD, 22, textColor);
+		font.drawShadow(matrices, data.name, PAD, 22, textColor);
 
 		final int labelY = HEADER_H + 6;
-		GuiComponent.drawCenteredString(poseStack, font, nameText, (width / 2) / 2, labelY, 0xFFAAAAAA);
-		GuiComponent.drawCenteredString(poseStack, font, colorText, (width / 2 + width / 4 * 3) / 2, labelY, 0xFFAAAAAA);
-		GuiComponent.drawCenteredString(poseStack, font, stationZoneText, width / 8 * 7, labelY, 0xFFAAAAAA);
-
-		fill(poseStack, width / 2, EXIT_PANELS_START, width / 2 + 1, height, ARGB_WHITE_TRANSLUCENT);
-
-		exitParentList.render(poseStack, font);
-		exitDestinationList.render(poseStack, font);
-
-		GuiComponent.drawCenteredString(poseStack, font, exitParentsText, width / 4,
+		Gui.drawCenteredString(matrices, font, nameText, (width / 2) / 2, labelY, 0xFFAAAAAA);
+		Gui.drawCenteredString(matrices, font, colorText, (width / 2 + width / 4 * 3) / 2, labelY, 0xFFAAAAAA);
+		Gui.drawCenteredString(matrices, font, stationZoneText, width / 8 * 7, labelY, 0xFFAAAAAA);
+		Gui.fill(matrices, width / 2, EXIT_PANELS_START, width / 2 + 1, height, ARGB_WHITE_TRANSLUCENT);
+		exitParentList.render(matrices, font);
+		exitDestinationList.render(matrices, font);
+		Gui.drawCenteredString(matrices, font, exitParentsText, width / 4,
 				EXIT_PANELS_START - SQUARE_SIZE + TEXT_PADDING, ARGB_WHITE);
 		if (parentExists()) {
-			GuiComponent.drawCenteredString(poseStack, font, exitDestinationsText, 3 * width / 4,
+			Gui.drawCenteredString(matrices, font, exitDestinationsText, 3 * width / 4,
 					EXIT_PANELS_START - SQUARE_SIZE + TEXT_PADDING, ARGB_WHITE);
 		}
-
-		super.render(poseStack, mouseX, mouseY, delta);
+		super.render(matrices, mouseX, mouseY, delta);
 	}
 
 	@Override
-	public void renderBackground(PoseStack poseStack) {
-
+	public void renderBackground(PoseStack matrices) {
 	}
 
 	@Override
@@ -318,8 +307,12 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 		this.editingDestinationIndex = parentExists() ? editingDestinationIndex : -1;
 
 		if (editingExit != null) {
-			textFieldExitParentLetter.setValue(editingExit.toUpperCase(Locale.ENGLISH).replaceAll("[^A-Z]", ""));
-			textFieldExitParentNumber.setValue(editingExit.replaceAll("\\D", ""));
+			final String exitCode = editingExit.toUpperCase(Locale.ENGLISH);
+			final String redirectedLetter = exitCode.replaceAll("[^A-Z]", "");
+			final String redirectedNumber = exitCode.replaceAll("\\D", "");
+			final boolean redirected = !redirectedLetter.isEmpty() && (redirectedLetter + redirectedNumber).equals(exitCode);
+			textFieldExitParentLetter.setValue(redirected ? redirectedLetter : Station.getExitLetterPart(exitCode));
+			textFieldExitParentNumber.setValue(redirected ? redirectedNumber : Station.getExitNumberPart(exitCode));
 		}
 		if (editingDestinationIndex >= 0 && editingDestinationIndex < data.exits.get(editingExit).size()) {
 			textFieldExitDestination.setValue(data.exits.get(editingExit).get(editingDestinationIndex));
@@ -342,13 +335,18 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 	private void onDoneExitParent() {
 		final String parentLetter = textFieldExitParentLetter.getValue();
 		final String parentNumber = textFieldExitParentNumber.getValue();
-		if (!parentNumber.isEmpty()) {
-			try {
-				final String exitParent = parentLetter.isEmpty() ? String.valueOf(Integer.parseInt(parentNumber)) : parentLetter + Integer.parseInt(parentNumber);
-				data.setExitParent(editingExit, exitParent, packet -> PacketTrainDataGuiClient.sendUpdate(PACKET_UPDATE_STATION, packet));
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
+		String exitParent;
+		if (!parentNumber.isEmpty() && parentNumber.chars().allMatch(ch -> ch >= '0' && ch <= '9') && parentNumber.length() < 10) {
+			exitParent = parentLetter + Integer.parseInt(parentNumber);
+		} else {
+			exitParent = (parentLetter + parentNumber).replaceAll("[^A-Z0-9]", "");
+		}
+		if (exitParent.length() > MAX_EXIT_CODE_LENGTH) {
+			exitParent = exitParent.substring(0, MAX_EXIT_CODE_LENGTH);
+		}
+		if (!exitParent.isEmpty()) {
+			final String newParent = exitParent;
+			data.setExitParent(editingExit, newParent, packet -> PacketTrainDataGuiClient.sendUpdate(PACKET_UPDATE_STATION, packet));
 		}
 		changeEditingExit(null, -1);
 	}
@@ -455,7 +453,6 @@ public class EditStationScreen extends EditNameColorScreenBase<Station> {
 
 	private static void fangsuLayoutAnchor(int anchor) {
 	}
-
 
 	private static String formatExitName(String text) {
 		return text.split("\\|")[0];

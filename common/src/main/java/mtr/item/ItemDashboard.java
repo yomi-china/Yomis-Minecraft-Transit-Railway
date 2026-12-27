@@ -1,8 +1,11 @@
 package mtr.item;
 
+import dev.architectury.utils.Env;
+import dev.architectury.utils.EnvExecutor;
 import mtr.CreativeModeTabs;
 import mtr.data.RailwayData;
 import mtr.data.TransportMode;
+import mtr.packet.PacketTrainDataGuiClient;
 import mtr.packet.PacketTrainDataGuiServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -22,7 +25,9 @@ public class ItemDashboard extends ItemWithCreativeTabBase {
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level world, Player player, InteractionHand interactionHand) {
-		if (!world.isClientSide()) {
+		if (world.isClientSide()) {
+			EnvExecutor.runInEnv(Env.CLIENT, () -> () -> PacketTrainDataGuiClient.openDashboardScreen(transportMode, false));
+		} else {
 			final RailwayData railwayData = RailwayData.getInstance(world);
 			if (railwayData != null) {
 				PacketTrainDataGuiServer.updateRedstoneDoorControlS2C((ServerPlayer) player, railwayData.getRedstoneDoorControl());

@@ -41,6 +41,8 @@ public class CustomResources implements IResourcePackCreatorProperties, ICustomR
 		CUSTOM_SIGNS.clear();
 		final List<String> customTrains = new ArrayList<>();
 
+		YmtrCustomResources.reload(manager);
+
 		readResource(manager, MTR.MOD_ID + ":" + CUSTOM_RESOURCES_ID + ".json", jsonConfig -> {
 			try {
 				jsonConfig.get(CUSTOM_TRAINS_KEY).getAsJsonObject().entrySet().forEach(entry -> {
@@ -156,7 +158,7 @@ public class CustomResources implements IResourcePackCreatorProperties, ICustomR
 		}
 	}
 
-	private static void readResource(ResourceManager manager, String path, Consumer<JsonObject> callback) {
+	static void readResource(ResourceManager manager, String path, Consumer<JsonObject> callback) {
 		try {
 			UtilitiesClient.getResources(manager, new ResourceLocation(path)).forEach(resource -> {
 				try (final InputStream stream = Utilities.getInputStream(resource)) {
